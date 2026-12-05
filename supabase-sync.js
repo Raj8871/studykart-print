@@ -1,0 +1,1163 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { createClient } = require('@supabase/supabase-js');
+
+const SUPER_HEAD_ADMIN_EMAIL = 'rabbit182005@gmail.com';
+const SUPER_HEAD_ADMIN_PASS = '@Rajan2005';
+
+/**
+ * Offline-first Closed-Access Account, RBAC, Global Push Sync, and Audit Log store
+ * with optional real-time Supabase PostgreSQL REST sync.
+ */
+function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {}) {
+  const dir = dataDir || path.join(__dirname, 'data');
+  fs.mkdirSync(dir, { recursive: true });
+  const accountsFile = path.join(dir, 'accounts.json');
+  const logsFile = path.join(dir, 'print-logs.json');
+  const heartbeatsFile = path.join(dir, 'heartbeats.json');
+  const broadcastsFile = path.join(dir, 'broadcasts.json');
+  const supportFile = path.join(dir, 'support.json');
+  const renewalRequestsFile = path.join(dir, 'renewal_requests.json');
+
+  const DEFAULT_MOBILE_FEATURES = {
+    id_card_a4: true,
+    passport_photo: true,
+    image_to_pdf: true,
+    smart_doc_enhancer: true,
+    multi_page_nup: true,
+  };
+
+  function normalizeMobileFeatures(flags = {}) {
+    return {
+      id_card_a4: flags.id_card_a4 !== false,
+      passport_photo: flags.passport_photo !== false,
+      image_to_pdf: flags.image_to_pdf !== false,
+      smart_doc_enhancer: flags.smart_doc_enhancer !== false,
+      multi_page_nup: flags.multi_page_nup !== false,
+    };
+  }
+
+  function hashSecret(secret) {
+    return crypto.createHash('sha256').update(String(secret || '')).digest('hex');
+  }
+
+  function readJson(file, fallback) {
+    try {
+      if (fs.existsSync(file)) {
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+      }
+    } catch {
+      // Ignore corrupt cache and use fallback
+    }
+    return fallback;
+  }
+
+  function writeJson(file, value) {
+    fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
+  }
+
+  function generateShopQrToken() {
+    return `sk_${crypto.randomBytes(8).toString('hex')}`;
+  }
+
+  function validateShopLogo(logo) {
+    if (!logo) return '';
+    const str = String(logo).trim();
+    if (!str) return '';
+    if (!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(str)) {
+      throw new Error('Shop Logo must be a valid PNG, JPEG, WebP, or SVG base64 data URI.');
+    }
+    const base64Part = str.split(',')[1] || '';
+    const decodedBytes = Math.floor((base64Part.length * 3) / 4);
+    if (decodedBytes > 50 * 1024) {
+      throw new Error('Shop Logo exceeds the 50KB lightweight size limit.');
+    }
+    return str;
+  }
+
+  let accounts = readJson(accountsFile, []);
+  let logs = readJson(logsFile, []);
+  let heartbeats = readJson(heartbeatsFile, {});
+  let broadcasts = readJson(broadcastsFile, []);
+  let supportData = readJson(supportFile, { seq: 0, tickets: [], messages: [] });
+  let renewalRequests = readJson(renewalRequestsFile, []);
+
+  // Ensure every existing account has persistent shopQrToken, default pricing & mobileFeatures
+  let migrated = false;
+  for (const acc of accounts) {
+    if (!acc.shopQrToken) {
+      acc.shopQrToken = generateShopQrToken();
+      migrated = true;
+    }
+    if (acc.rateBw === undefined) {
+      acc.rateBw = 2;
+      migrated = true;
+    }
+    if (acc.rateColor === undefined) {
+      acc.rateColor = 10;
+      migrated = true;
+    }
+    if (acc.rateDuplex === undefined) {
+      acc.rateDuplex = 1.5;
+      migrated = true;
+    }
+    if (!acc.mobileFeatures) {
+      acc.mobileFeatures = { ...DEFAULT_MOBILE_FEATURES };
+      migrated = true;
+    }
+  }
+  if (migrated) writeJson(accountsFile, accounts);
+
+  // Ensure immutable Super Head Admin account always exists and cannot be deleted/suspended
+  function ensureSuperHeadAdmin() {
+    let superAdmin = accounts.find((a) => a.username === SUPER_HEAD_ADMIN_EMAIL);
+    const expectedHash = hashSecret(SUPER_HEAD_ADMIN_PASS);
+    if (!superAdmin) {
+      superAdmin = {
+        id: 'super-head-admin-root',
+        username: SUPER_HEAD_ADMIN_EMAIL,
+        passwordHash: expectedHash,
+        role: 'head_admin',
+        shopName: 'StudyKart HQ',
+        brandName: 'StudyKart',
+        shopLogo: '',
+        shopQrToken: generateShopQrToken(),
+        rateBw: 2,
+        rateColor: 10,
+        rateDuplex: 1.5,
+        protected: true,
+        status: 'active',
+        validUntil: '2099-12-31T23:59:59.000Z',
+        creditsInr: 0,
+        createdAt: new Date().toISOString(),
+      };
+      accounts.unshift(superAdmin);
+      writeJson(accountsFile, accounts);
+    } else {
+      let dirty = false;
+      if (!superAdmin.protected || superAdmin.status !== 'active' || superAdmin.role !== 'head_admin') {
+        superAdmin.protected = true;
+        superAdmin.status = 'active';
+        superAdmin.role = 'head_admin';
+        superAdmin.passwordHash = expectedHash;
+        superAdmin.validUntil = '2099-12-31T23:59:59.000Z';
+        dirty = true;
+      }
+      if (!superAdmin.shopQrToken) {
+        superAdmin.shopQrToken = generateShopQrToken();
+        dirty = true;
+      }
+      if (dirty) writeJson(accountsFile, accounts);
+    }
+  }
+
+  ensureSuperHeadAdmin();
+
+  function getSupabaseClient() {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl || !supabaseServiceKey) return null;
+    try {
+      return createClient(supabaseUrl.replace(/\/+$/, ''), supabaseServiceKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function testSupabaseConnection() {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl) {
+      return { ok: false, error: 'Supabase Project URL is missing.' };
+    }
+    if (!supabaseServiceKey) {
+      return {
+        ok: false,
+        error: 'Service Role Key is missing. Paste your Supabase service_role key and click Save.',
+      };
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      return { ok: false, error: 'Invalid Supabase Project URL format.' };
+    }
+    try {
+      const { error } = await client.from('accounts').select('id').limit(1);
+      if (error) {
+        return {
+          ok: false,
+          error: `${error.message} (Run supabase_schema.sql in Supabase SQL Editor if tables are missing.)`,
+        };
+      }
+      return { ok: true, message: 'Connected to Supabase (accounts, print_logs, global_config ready)!' };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Unable to reach Supabase.' };
+    }
+  }
+
+  async function syncToSupabase(table, payload, method = 'POST', query = '') {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl || !supabaseServiceKey) return { ok: false, skipped: true };
+    const base = supabaseUrl.replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${base}/rest/v1/${table}${query}`, {
+        method,
+        headers: {
+          apikey: supabaseServiceKey,
+          Authorization: `Bearer ${supabaseServiceKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        },
+        body: payload ? JSON.stringify(payload) : undefined,
+      });
+      if (!res.ok) return { ok: false };
+      const text = await res.text();
+      return { ok: true, data: text ? JSON.parse(text) : null };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  function sanitizeAccount(acc) {
+    return {
+      id: acc.id,
+      username: acc.username,
+      role: acc.role,
+      shopName: acc.shopName || 'StudyKart',
+      brandName: acc.brandName || 'StudyKart',
+      shopLogo: acc.shopLogo || '',
+      shopQrToken: acc.shopQrToken || '',
+      mobileFeatures: normalizeMobileFeatures(acc.mobileFeatures),
+      rateBw: Number(acc.rateBw ?? 2),
+      rateColor: Number(acc.rateColor ?? 10),
+      rateDuplex: Number(acc.rateDuplex ?? 1.5),
+      protected: Boolean(acc.protected),
+      status: acc.status,
+      validUntil: acc.validUntil,
+      creditsInr: Number(acc.creditsInr || 0),
+      planFeeInr: Number(acc.planFeeInr || 0),
+      paidAmountInr: Number(acc.paidAmountInr || 0),
+      upcomingBalanceInr: Math.max(0, Number(acc.planFeeInr || 0) - Number(acc.paidAmountInr || 0)),
+      createdAt: acc.createdAt,
+    };
+  }
+
+  function listAccounts() {
+    ensureSuperHeadAdmin();
+    return accounts.map(sanitizeAccount);
+  }
+
+  function getAccountById(id) {
+    ensureSuperHeadAdmin();
+    const acc = accounts.find((a) => a.id === id);
+    return acc ? sanitizeAccount(acc) : null;
+  }
+
+  function getAccountByQrToken(token) {
+    ensureSuperHeadAdmin();
+    const clean = String(token || '').trim();
+    if (!clean) return null;
+    const acc = accounts.find((a) => a.shopQrToken === clean);
+    return acc ? sanitizeAccount(acc) : null;
+  }
+
+  async function createAccount({
+    username,
+    password,
+    role = 'standard_user',
+    shopName = '',
+    brandName = 'StudyKart',
+    shopLogo = '',
+    rateBw = 2,
+    rateColor = 10,
+    rateDuplex = 1.5,
+    validDays = 30,
+    creditsInr = 0,
+    planFeeInr = 0,
+    paidAmountInr = 0,
+  }) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanShopName = String(shopName || '').trim();
+    if (!cleanUser || !password) {
+      throw new Error('Username and password are required');
+    }
+    if (!cleanShopName) {
+      throw new Error('Shop Name is required');
+    }
+    if (accounts.some((a) => a.username === cleanUser)) {
+      throw new Error('Account already exists');
+    }
+    if (role === 'head_admin') {
+      throw new Error('Only one Super Head Admin is allowed. Create an Operator or Standard User account.');
+    }
+    const cleanLogo = validateShopLogo(shopLogo);
+    const allowedRoles = ['operator', 'standard_user'];
+    const finalRole = allowedRoles.includes(role) ? role : 'standard_user';
+    const days = Math.max(1, Number(validDays) || 30);
+    const validUntil = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+    const acc = {
+      id: crypto.randomUUID(),
+      username: cleanUser,
+      passwordHash: hashSecret(password),
+      role: finalRole,
+      shopName: cleanShopName,
+      brandName: String(brandName || 'StudyKart').trim() || 'StudyKart',
+      shopLogo: cleanLogo,
+      shopQrToken: generateShopQrToken(),
+      mobileFeatures: { ...DEFAULT_MOBILE_FEATURES },
+      rateBw: Math.max(0, Number(rateBw ?? 2)),
+      rateColor: Math.max(0, Number(rateColor ?? 10)),
+      rateDuplex: Math.max(0, Number(rateDuplex ?? 1.5)),
+      protected: false,
+      status: 'active',
+      validUntil,
+      creditsInr: Math.max(0, Number(creditsInr) || 0),
+      planFeeInr: Math.max(0, Number(planFeeInr) || 0),
+      paidAmountInr: Math.max(0, Number(paidAmountInr) || 0),
+      createdAt: new Date().toISOString(),
+    };
+    accounts.push(acc);
+    writeJson(accountsFile, accounts);
+
+    await syncToSupabase('accounts', {
+      id: acc.id,
+      username: acc.username,
+      password_hash: acc.passwordHash,
+      role: acc.role,
+      shop_name: acc.shopName,
+      brand_name: acc.brandName,
+      shop_logo: acc.shopLogo || null,
+      shop_qr_token: acc.shopQrToken,
+      mobile_features: acc.mobileFeatures,
+      rate_bw: acc.rateBw,
+      rate_color: acc.rateColor,
+      rate_duplex: acc.rateDuplex,
+      protected: false,
+      status: acc.status,
+      valid_until: acc.validUntil,
+      credits_inr: acc.creditsInr,
+      plan_fee_inr: acc.planFeeInr,
+      paid_amount_inr: acc.paidAmountInr,
+    });
+
+    return sanitizeAccount(acc);
+  }
+
+  async function updateAccountStatus(
+    id,
+    {
+      status,
+      addDays,
+      validUntil,
+      creditsInr,
+      planFeeInr,
+      paidAmountInr,
+      shopName,
+      brandName,
+      shopLogo,
+      username,
+      password,
+      rateBw,
+      rateColor,
+      rateDuplex,
+      mobileFeatures,
+      resetQrToken,
+    }
+  ) {
+    ensureSuperHeadAdmin();
+    const acc = accounts.find((a) => a.id === id);
+    if (!acc) return { error: 'Account not found', statusCode: 404 };
+    if (acc.protected && status && status !== 'active') {
+      return { error: 'Super Head Admin is protected and cannot be suspended or blocked.', statusCode: 403 };
+    }
+
+    const supaPatch = { updated_at: new Date().toISOString() };
+
+    if (!acc.protected && ['active', 'suspended', 'blocked'].includes(status)) {
+      acc.status = status;
+      supaPatch.status = acc.status;
+    }
+    if (username !== undefined && !acc.protected) {
+      const nextUser = String(username || '').trim().toLowerCase();
+      if (!nextUser) return { error: 'Login ID cannot be empty', statusCode: 400 };
+      if (accounts.some((a) => a.id !== acc.id && a.username === nextUser)) {
+        return { error: 'That Login / User ID is already in use', statusCode: 409 };
+      }
+      acc.username = nextUser;
+      supaPatch.username = acc.username;
+    }
+    if (password !== undefined && String(password).length > 0) {
+      if (String(password).length < 4) {
+        return { error: 'Password must be at least 4 characters', statusCode: 400 };
+      }
+      acc.passwordHash = hashSecret(password);
+      supaPatch.password_hash = acc.passwordHash;
+    }
+    if (validUntil) {
+      const parsedMs = new Date(validUntil).getTime();
+      if (!Number.isFinite(parsedMs)) {
+        return { error: 'Invalid expiry date format', statusCode: 400 };
+      }
+      acc.validUntil = new Date(parsedMs).toISOString();
+      supaPatch.valid_until = acc.validUntil;
+    } else if (addDays !== undefined) {
+      const baseMs = Math.max(Date.now(), new Date(acc.validUntil).getTime() || Date.now());
+      acc.validUntil = new Date(baseMs + Number(addDays) * 24 * 60 * 60 * 1000).toISOString();
+      supaPatch.valid_until = acc.validUntil;
+    }
+    if (creditsInr !== undefined) {
+      acc.creditsInr = Math.max(0, Number(creditsInr) || 0);
+      supaPatch.credits_inr = acc.creditsInr;
+    }
+    if (planFeeInr !== undefined) {
+      acc.planFeeInr = Math.max(0, Number(planFeeInr) || 0);
+      supaPatch.plan_fee_inr = acc.planFeeInr;
+    }
+    if (paidAmountInr !== undefined) {
+      acc.paidAmountInr = Math.max(0, Number(paidAmountInr) || 0);
+      supaPatch.paid_amount_inr = acc.paidAmountInr;
+    }
+    if (shopName !== undefined) {
+      const trimmedShop = String(shopName).trim();
+      if (!trimmedShop) return { error: 'Shop Name cannot be empty', statusCode: 400 };
+      acc.shopName = trimmedShop;
+      supaPatch.shop_name = acc.shopName;
+    }
+    if (brandName !== undefined) {
+      acc.brandName = String(brandName).trim() || 'StudyKart';
+      supaPatch.brand_name = acc.brandName;
+    }
+    if (shopLogo !== undefined) {
+      try {
+        acc.shopLogo = validateShopLogo(shopLogo);
+        supaPatch.shop_logo = acc.shopLogo || null;
+      } catch (err) {
+        return { error: err.message, statusCode: 400 };
+      }
+    }
+    if (rateBw !== undefined) {
+      acc.rateBw = Math.max(0, Number(rateBw) || 0);
+      supaPatch.rate_bw = acc.rateBw;
+    }
+    if (rateColor !== undefined) {
+      acc.rateColor = Math.max(0, Number(rateColor) || 0);
+      supaPatch.rate_color = acc.rateColor;
+    }
+    if (rateDuplex !== undefined) {
+      acc.rateDuplex = Math.max(0, Number(rateDuplex) || 0);
+      supaPatch.rate_duplex = acc.rateDuplex;
+    }
+    if (mobileFeatures && typeof mobileFeatures === 'object') {
+      acc.mobileFeatures = normalizeMobileFeatures({
+        ...(acc.mobileFeatures || DEFAULT_MOBILE_FEATURES),
+        ...mobileFeatures,
+      });
+      supaPatch.mobile_features = acc.mobileFeatures;
+    }
+    if (resetQrToken === true) {
+      acc.shopQrToken = generateShopQrToken();
+      supaPatch.shop_qr_token = acc.shopQrToken;
+    }
+
+    writeJson(accountsFile, accounts);
+    await syncToSupabase('accounts', supaPatch, 'PATCH', `?id=eq.${encodeURIComponent(acc.id)}`);
+    return { account: sanitizeAccount(acc) };
+  }
+
+  async function rotateShopQrToken(id) {
+    return updateAccountStatus(id, { resetQrToken: true });
+  }
+
+  async function deleteAccount(id) {
+    const acc = accounts.find((a) => a.id === id);
+    if (!acc) return { error: 'Account not found', statusCode: 404 };
+    if (acc.protected) {
+      return { error: 'Super Head Admin cannot be deleted.', statusCode: 403 };
+    }
+    accounts = accounts.filter((a) => a.id !== id);
+    writeJson(accountsFile, accounts);
+    await syncToSupabase('accounts', null, 'DELETE', `?id=eq.${encodeURIComponent(id)}`);
+    return { deleted: true };
+  }
+
+  function authenticate(username, password) {
+    ensureSuperHeadAdmin();
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const acc = accounts.find((a) => a.username === cleanUser);
+    if (!acc) return { ok: false, error: 'Account not found. Contact Head Admin.' };
+    if (acc.passwordHash !== hashSecret(password)) {
+      return { ok: false, error: 'Invalid credentials.' };
+    }
+    if (acc.status !== 'active') {
+      return { ok: false, error: `Account is ${acc.status}. Contact Head Admin.` };
+    }
+    if (new Date(acc.validUntil).getTime() <= Date.now()) {
+      return {
+        ok: false,
+        expired: true,
+        account: sanitizeAccount(acc),
+        error: 'Account premium has expired. Please pay the renewal fee or contact Head Admin.',
+      };
+    }
+    return { ok: true, account: sanitizeAccount(acc) };
+  }
+
+  async function extendAccountValidity(id, days = 30, paymentAmountInr = 0) {
+    ensureSuperHeadAdmin();
+    const acc = accounts.find((a) => a.id === id);
+    if (!acc) return { ok: false, error: 'Account not found', statusCode: 404 };
+    const addDays = Math.max(1, Math.min(3650, parseInt(days, 10) || 30));
+    const currentExpiry = new Date(acc.validUntil || 0).getTime();
+    const baseMs = Number.isFinite(currentExpiry) && currentExpiry > Date.now() ? currentExpiry : Date.now();
+    acc.validUntil = new Date(baseMs + addDays * 86400000).toISOString();
+    acc.status = 'active';
+    const paidAdd = Math.max(0, Number(paymentAmountInr || 0));
+    if (paidAdd > 0) {
+      acc.paidAmountInr = Math.round(((Number(acc.paidAmountInr) || 0) + paidAdd) * 100) / 100;
+      if (Number(acc.planFeeInr || 0) <= 0) {
+        acc.planFeeInr = paidAdd;
+      }
+    }
+    writeJson(accountsFile, accounts);
+    await syncToSupabase(
+      'accounts',
+      {
+        valid_until: acc.validUntil,
+        status: acc.status,
+        paid_amount_inr: acc.paidAmountInr,
+        plan_fee_inr: acc.planFeeInr,
+      },
+      'PATCH',
+      `?id=eq.${encodeURIComponent(acc.id)}`
+    );
+    return { ok: true, account: sanitizeAccount(acc), addedDays: addDays };
+  }
+
+  async function submitRenewalRequest({
+    accountId,
+    amountInr = 499,
+    renewalDays = 30,
+    paymentMethod = 'manual_upi',
+    utrRef = '',
+    note = '',
+  }) {
+    const acc = accounts.find((a) => a.id === accountId);
+    if (!acc) return { ok: false, error: 'Account not found', statusCode: 404 };
+    const cleanUtr = String(utrRef || '').trim().slice(0, 80);
+    const cleanNote = String(note || '').trim().slice(0, 300);
+    const reqItem = {
+      id: crypto.randomUUID(),
+      accountId: acc.id,
+      username: acc.username,
+      shopName: acc.shopName || 'StudyKart',
+      amountInr: Math.max(0, Number(amountInr) || 499),
+      renewalDays: Math.max(1, parseInt(renewalDays, 10) || 30),
+      paymentMethod: String(paymentMethod || 'manual_upi'),
+      utrRef: cleanUtr,
+      note: cleanNote,
+      status: 'pending',
+      reviewedBy: '',
+      reviewedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    renewalRequests.unshift(reqItem);
+    writeJson(renewalRequestsFile, renewalRequests);
+    await syncToSupabase('renewal_requests', {
+      id: reqItem.id,
+      account_id: reqItem.accountId,
+      username: reqItem.username,
+      shop_name: reqItem.shopName,
+      amount_inr: reqItem.amountInr,
+      renewal_days: reqItem.renewalDays,
+      payment_method: reqItem.paymentMethod,
+      utr_ref: reqItem.utrRef,
+      note: reqItem.note,
+      status: reqItem.status,
+      created_at: reqItem.createdAt,
+    });
+    return { ok: true, request: reqItem };
+  }
+
+  function listRenewalRequests(statusFilter = '') {
+    const clean = String(statusFilter || '').toLowerCase();
+    return renewalRequests
+      .filter((r) => (!clean || clean === 'all' ? true : r.status === clean))
+      .slice(0, 200);
+  }
+
+  async function reviewRenewalRequest({ requestId, action, extendDays, reviewerUsername = SUPER_HEAD_ADMIN_EMAIL }) {
+    const item = renewalRequests.find((r) => r.id === requestId);
+    if (!item) return { ok: false, error: 'Renewal request not found', statusCode: 404 };
+    if (item.status !== 'pending') {
+      return { ok: false, error: `Request is already ${item.status}.`, statusCode: 400 };
+    }
+    const nowIso = new Date().toISOString();
+    if (action === 'approve') {
+      const daysToAdd = Math.max(1, parseInt(extendDays || item.renewalDays, 10) || 30);
+      const extRes = await extendAccountValidity(item.accountId, daysToAdd, item.amountInr);
+      if (!extRes.ok) return extRes;
+      item.status = 'approved';
+      item.renewalDays = daysToAdd;
+      item.reviewedBy = reviewerUsername;
+      item.reviewedAt = nowIso;
+      writeJson(renewalRequestsFile, renewalRequests);
+      await syncToSupabase(
+        'renewal_requests',
+        { status: item.status, renewal_days: daysToAdd, reviewed_by: item.reviewedBy, reviewed_at: nowIso },
+        'PATCH',
+        `?id=eq.${encodeURIComponent(item.id)}`
+      );
+      return { ok: true, request: item, account: extRes.account };
+    }
+    if (action === 'reject') {
+      item.status = 'rejected';
+      item.reviewedBy = reviewerUsername;
+      item.reviewedAt = nowIso;
+      writeJson(renewalRequestsFile, renewalRequests);
+      await syncToSupabase(
+        'renewal_requests',
+        { status: item.status, reviewed_by: item.reviewedBy, reviewed_at: nowIso },
+        'PATCH',
+        `?id=eq.${encodeURIComponent(item.id)}`
+      );
+      return { ok: true, request: item };
+    }
+    return { ok: false, error: 'Invalid review action (use approve or reject).', statusCode: 400 };
+  }
+
+  async function deductCredits(username, amountInr) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const acc = accounts.find((a) => a.username === cleanUser);
+    if (!acc || acc.status !== 'active' || new Date(acc.validUntil).getTime() <= Date.now()) {
+      return { ok: false, error: 'Active account required for credit payment' };
+    }
+    if (Number(acc.creditsInr) < Number(amountInr)) {
+      return { ok: false, error: `Insufficient credits (Available: ₹${acc.creditsInr})` };
+    }
+    acc.creditsInr = Math.round((Number(acc.creditsInr) - Number(amountInr)) * 100) / 100;
+    writeJson(accountsFile, accounts);
+    await syncToSupabase(
+      'accounts',
+      { credits_inr: acc.creditsInr },
+      'PATCH',
+      `?id=eq.${encodeURIComponent(acc.id)}`
+    );
+    return { ok: true, remainingCredits: acc.creditsInr };
+  }
+
+  async function pushGlobalConfig(configPayload, updatedBy = SUPER_HEAD_ADMIN_EMAIL) {
+    const version = Math.floor(Date.now() / 1000);
+    const res = await syncToSupabase('global_config', {
+      id: 'default',
+      version,
+      payload: configPayload,
+      updated_by: updatedBy,
+      updated_at: new Date().toISOString(),
+    });
+    return { pushed: res.ok, version, skipped: Boolean(res.skipped) };
+  }
+
+  async function pullGlobalConfig() {
+    const res = await syncToSupabase('global_config', null, 'GET', '?id=eq.default&select=*');
+    if (!res.ok || !Array.isArray(res.data) || !res.data[0]) return null;
+    return res.data[0];
+  }
+
+  async function recordPrintLog(job) {
+    const entry = {
+      id: job.id,
+      accountUsername: job.accountUsername || job.customerName || 'walk-in',
+      originalName: job.originalName,
+      mimeType: job.mimeType,
+      pageCount: job.pageCount || 1,
+      copies: job.copies || 1,
+      colorMode: job.colorMode || 'bw',
+      duplex: Boolean(job.duplex),
+      paperSize: job.paperSize || 'A4',
+      amountInr: Number(job.amountInr || 0),
+      paymentStatus: job.paymentStatus || 'not_required',
+      status: job.status,
+      errorMessage: job.errorMessage || null,
+      purgedAt: job.purgedAt || null,
+      createdAt: new Date(job.createdAt || Date.now()).toISOString(),
+    };
+
+    const idx = logs.findIndex((l) => l.id === entry.id);
+    if (idx >= 0) logs[idx] = entry;
+    else logs.unshift(entry);
+    logs = logs.slice(0, 250);
+    writeJson(logsFile, logs);
+
+    await syncToSupabase('print_logs', {
+      id: entry.id,
+      account_username: entry.accountUsername,
+      original_name: entry.originalName,
+      mime_type: entry.mimeType,
+      page_count: entry.pageCount,
+      copies: entry.copies,
+      color_mode: entry.colorMode,
+      duplex: entry.duplex,
+      paper_size: entry.paperSize,
+      amount_inr: entry.amountInr,
+      payment_status: entry.paymentStatus,
+      status: entry.status,
+      error_message: entry.errorMessage,
+      purged_at: entry.purgedAt,
+      created_at: entry.createdAt,
+    });
+
+    return entry;
+  }
+
+  function listLogs() {
+    return logs;
+  }
+
+  // --- Terminal Heartbeats & Global Broadcasts ---
+  async function recordTerminalHeartbeat({
+    terminalId,
+    shopUserId,
+    shopName,
+    localIp = '',
+    appVersion = '1.0.0',
+    activeQueueCount = 0,
+  }) {
+    if (!terminalId || !shopUserId) {
+      throw new Error('terminalId and shopUserId are required');
+    }
+    const nowIso = new Date().toISOString();
+    const record = {
+      terminalId: String(terminalId).slice(0, 64),
+      shopUserId: String(shopUserId),
+      shopName: String(shopName || 'StudyKart').slice(0, 100),
+      localIp: String(localIp || '').slice(0, 45),
+      appVersion: String(appVersion || '1.0.0').slice(0, 24),
+      activeQueueCount: Math.max(0, Number(activeQueueCount) || 0),
+      lastPingAt: nowIso,
+    };
+    heartbeats[record.terminalId] = record;
+    writeJson(heartbeatsFile, heartbeats);
+
+    if (/^[0-9a-f-]{36}$/i.test(record.shopUserId)) {
+      await syncToSupabase('terminal_heartbeats', {
+        terminal_id: record.terminalId,
+        shop_user_id: record.shopUserId,
+        shop_name: record.shopName,
+        local_ip: record.localIp,
+        app_version: record.appVersion,
+        active_queue_count: record.activeQueueCount,
+        last_ping_at: record.lastPingAt,
+      });
+    }
+    return {
+      ...record,
+      online: true,
+    };
+  }
+
+  async function listTerminalHeartbeats() {
+    const remote = await syncToSupabase('terminal_heartbeats', null, 'GET', '?select=*&order=last_ping_at.desc');
+    if (remote.ok && Array.isArray(remote.data)) {
+      for (const row of remote.data) {
+        heartbeats[row.terminal_id] = {
+          terminalId: row.terminal_id,
+          shopUserId: row.shop_user_id,
+          shopName: row.shop_name,
+          localIp: row.local_ip,
+          appVersion: row.app_version,
+          activeQueueCount: row.active_queue_count || 0,
+          lastPingAt: row.last_ping_at,
+        };
+      }
+      writeJson(heartbeatsFile, heartbeats);
+    }
+    const now = Date.now();
+    return Object.values(heartbeats)
+      .map((h) => ({
+        ...h,
+        online: now - new Date(h.lastPingAt).getTime() <= 90 * 1000,
+      }))
+      .sort((a, b) => new Date(b.lastPingAt).getTime() - new Date(a.lastPingAt).getTime());
+  }
+
+  async function createBroadcast({ title, message, targetScope = 'all', createdBy }) {
+    const cleanTitle = String(title || '').trim().slice(0, 120);
+    const cleanMsg = String(message || '').trim().slice(0, 1000);
+    if (!cleanTitle || !cleanMsg) {
+      throw new Error('Broadcast title and message are required');
+    }
+    const item = {
+      id: crypto.randomUUID(),
+      title: cleanTitle,
+      message: cleanMsg,
+      targetScope: String(targetScope || 'all').slice(0, 32),
+      createdBy: String(createdBy || 'head_admin'),
+      createdAt: new Date().toISOString(),
+    };
+    broadcasts.unshift(item);
+    broadcasts = broadcasts.slice(0, 100);
+    writeJson(broadcastsFile, broadcasts);
+
+    if (/^[0-9a-f-]{36}$/i.test(item.createdBy)) {
+      await syncToSupabase('global_broadcasts', {
+        id: item.id,
+        title: item.title,
+        message: item.message,
+        target_scope: item.targetScope,
+        created_by: item.createdBy,
+        created_at: item.createdAt,
+      });
+    }
+    return item;
+  }
+
+  async function listBroadcasts(targetUserId = null) {
+    const remote = await syncToSupabase('global_broadcasts', null, 'GET', '?select=*&order=created_at.desc&limit=30');
+    if (remote.ok && Array.isArray(remote.data)) {
+      broadcasts = remote.data.map((r) => ({
+        id: r.id,
+        title: r.title,
+        message: r.message,
+        targetScope: r.target_scope,
+        createdBy: r.created_by,
+        createdAt: r.created_at,
+      }));
+      writeJson(broadcastsFile, broadcasts);
+    }
+    if (!targetUserId) return broadcasts;
+    return broadcasts.filter((b) => b.targetScope === 'all' || b.targetScope === targetUserId);
+  }
+
+  // --- Support Tickets & Real-Time Chat (SK-SUP-YYYY-XXXX) ---
+  function validateSupportImage(img) {
+    if (!img) return '';
+    const str = String(img).trim();
+    if (!str) return '';
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(str)) {
+      throw new Error('Attachment must be a valid PNG, JPEG, or WebP image.');
+    }
+    const base64Part = str.split(',')[1] || '';
+    const decodedBytes = Math.floor((base64Part.length * 3) / 4);
+    if (decodedBytes > 350 * 1024) {
+      throw new Error('Screenshot image exceeds 350KB compressed limit.');
+    }
+    return str;
+  }
+
+  function nextConversationNo() {
+    supportData.seq = (Number(supportData.seq) || 0) + 1;
+    const year = new Date().getUTCFullYear();
+    return `SK-SUP-${year}-${String(supportData.seq).padStart(4, '0')}`;
+  }
+
+  async function createSupportTicket({ userId, shopName, username = '', subject, message, attachmentData = '' }) {
+    const cleanSubject = String(subject || '').trim().slice(0, 160);
+    const cleanMsg = String(message || '').trim().slice(0, 2000);
+    const cleanAttachment = validateSupportImage(attachmentData);
+    if (!cleanSubject || (!cleanMsg && !cleanAttachment)) {
+      throw new Error('Subject and initial message or screenshot are required');
+    }
+    const nowIso = new Date().toISOString();
+    const previewTxt = cleanMsg ? cleanMsg.slice(0, 120) : '[Screenshot attached]';
+    const ticket = {
+      id: crypto.randomUUID(),
+      conversationNo: nextConversationNo(),
+      userId,
+      username,
+      shopName: String(shopName || 'StudyKart').slice(0, 120),
+      subject: cleanSubject,
+      status: 'open',
+      lastMessagePreview: previewTxt,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      resolvedAt: null,
+    };
+    const msg = {
+      id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+      ticketId: ticket.id,
+      senderId: userId,
+      senderRole: 'shop_user',
+      message: cleanMsg || (cleanAttachment ? '[Screenshot attached]' : ''),
+      attachmentData: cleanAttachment || '',
+      createdAt: nowIso,
+    };
+    supportData.tickets.unshift(ticket);
+    supportData.messages.push(msg);
+    writeJson(supportFile, supportData);
+
+    if (/^[0-9a-f-]{36}$/i.test(String(userId))) {
+      await syncToSupabase('support_tickets', {
+        id: ticket.id,
+        conversation_no: ticket.conversationNo,
+        user_id: ticket.userId,
+        shop_name: ticket.shopName,
+        subject: ticket.subject,
+        status: ticket.status,
+        last_message_preview: ticket.lastMessagePreview,
+        created_at: ticket.createdAt,
+        updated_at: ticket.updatedAt,
+      });
+      await syncToSupabase('support_messages', {
+        ticket_id: ticket.id,
+        sender_id: userId,
+        sender_role: 'shop_user',
+        message: msg.message,
+        attachment_data: cleanAttachment || null,
+        created_at: nowIso,
+      });
+    }
+    return { ticket, messages: [msg] };
+  }
+
+  function listSupportTickets({ userId, role, status = 'all', search = '' }) {
+    let list = supportData.tickets;
+    if (role !== 'head_admin') {
+      list = list.filter((t) => t.userId === userId);
+    }
+    if (status && status !== 'all') {
+      list = list.filter((t) => t.status === status);
+    }
+    const q = String(search || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (t) =>
+          t.conversationNo.toLowerCase().includes(q) ||
+          (t.shopName || '').toLowerCase().includes(q) ||
+          (t.username || '').toLowerCase().includes(q) ||
+          (t.subject || '').toLowerCase().includes(q)
+      );
+    }
+    return [...list].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  function getSupportTicketDetail(ticketId, { userId, role }) {
+    const ticket = supportData.tickets.find((t) => t.id === ticketId || t.conversationNo === ticketId);
+    if (!ticket) return { error: 'Ticket not found', statusCode: 404 };
+    if (role !== 'head_admin' && ticket.userId !== userId) {
+      return { error: 'Forbidden: you can only view your own support tickets.', statusCode: 403 };
+    }
+    const messages = supportData.messages
+      .filter((m) => m.ticketId === ticket.id)
+      .sort((a, b) => a.id - b.id);
+    return { ticket, messages };
+  }
+
+  async function addSupportMessage({ ticketId, senderId, senderRole, message, attachmentData = '' }) {
+    const cleanMsg = String(message || '').trim().slice(0, 2000);
+    let cleanAttachment = '';
+    try {
+      cleanAttachment = validateSupportImage(attachmentData);
+    } catch (err) {
+      return { error: err.message, statusCode: 400 };
+    }
+    if (!cleanMsg && !cleanAttachment) {
+      return { error: 'Message or screenshot attachment cannot be empty', statusCode: 400 };
+    }
+    const ticket = supportData.tickets.find((t) => t.id === ticketId);
+    if (!ticket) return { error: 'Ticket not found', statusCode: 404 };
+    const normalizedRole = senderRole === 'head_admin' ? 'head_admin' : 'shop_user';
+    if (normalizedRole !== 'head_admin' && ticket.userId !== senderId) {
+      return { error: 'Forbidden: cannot post to another shop ticket.', statusCode: 403 };
+    }
+    const nowIso = new Date().toISOString();
+    const msg = {
+      id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+      ticketId: ticket.id,
+      senderId,
+      senderRole: normalizedRole,
+      message: cleanMsg || (cleanAttachment ? '[Screenshot attached]' : ''),
+      attachmentData: cleanAttachment || '',
+      createdAt: nowIso,
+    };
+    supportData.messages.push(msg);
+    ticket.lastMessagePreview = cleanMsg ? cleanMsg.slice(0, 120) : '[Screenshot attached]';
+    ticket.updatedAt = nowIso;
+    if (normalizedRole === 'head_admin' && ticket.status === 'open') {
+      ticket.status = 'in_progress';
+    }
+    writeJson(supportFile, supportData);
+
+    if (/^[0-9a-f-]{36}$/i.test(String(senderId))) {
+      await syncToSupabase('support_messages', {
+        ticket_id: ticket.id,
+        sender_id: senderId,
+        sender_role: normalizedRole,
+        message: msg.message,
+        attachment_data: cleanAttachment || null,
+        created_at: nowIso,
+      });
+      await syncToSupabase(
+        'support_tickets',
+        { status: ticket.status, last_message_preview: ticket.lastMessagePreview, updated_at: nowIso },
+        'PATCH',
+        `?id=eq.${encodeURIComponent(ticket.id)}`
+      );
+    }
+    return { ticket, message: msg };
+  }
+
+  async function updateSupportTicketStatus({ ticketId, nextStatus, actorId, actorRole }) {
+    const ticket = supportData.tickets.find((t) => t.id === ticketId);
+    if (!ticket) return { error: 'Ticket not found', statusCode: 404 };
+
+    const nowIso = new Date().toISOString();
+    let sysMsg = null;
+
+    if (actorRole === 'head_admin') {
+      if (!['open', 'in_progress', 'awaiting_reconfirm', 'resolved', 'reopened'].includes(nextStatus)) {
+        return { error: 'Invalid ticket status', statusCode: 400 };
+      }
+      ticket.status = nextStatus;
+      if (nextStatus === 'resolved') ticket.resolvedAt = nowIso;
+      if (nextStatus === 'awaiting_reconfirm') {
+        sysMsg = {
+          id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+          ticketId: ticket.id,
+          senderId: actorId,
+          senderRole: 'head_admin',
+          message:
+            'System Notice: Head Admin marked this issue as resolved. Please confirm if your problem is fixed or reopen this conversation.',
+          createdAt: nowIso,
+        };
+        supportData.messages.push(sysMsg);
+        ticket.lastMessagePreview = sysMsg.message.slice(0, 120);
+      }
+    } else {
+      if (ticket.userId !== actorId) {
+        return { error: 'Forbidden: ticket ownership mismatch.', statusCode: 403 };
+      }
+      if (ticket.status !== 'awaiting_reconfirm' || !['resolved', 'reopened'].includes(nextStatus)) {
+        return { error: 'You can only confirm or reopen a ticket awaiting reconfirmation.', statusCode: 400 };
+      }
+      ticket.status = nextStatus;
+      ticket.resolvedAt = nextStatus === 'resolved' ? nowIso : null;
+      sysMsg = {
+        id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+        ticketId: ticket.id,
+        senderId: actorId,
+        senderRole: 'shop_user',
+        message:
+          nextStatus === 'resolved'
+            ? 'System Notice: Shop user confirmed this issue is resolved.'
+            : 'System Notice: Shop user reopened this ticket for further assistance.',
+        createdAt: nowIso,
+      };
+      supportData.messages.push(sysMsg);
+      ticket.lastMessagePreview = sysMsg.message.slice(0, 120);
+    }
+
+    ticket.updatedAt = nowIso;
+    writeJson(supportFile, supportData);
+
+    await syncToSupabase(
+      'support_tickets',
+      {
+        status: ticket.status,
+        resolved_at: ticket.resolvedAt,
+        last_message_preview: ticket.lastMessagePreview,
+        updated_at: ticket.updatedAt,
+      },
+      'PATCH',
+      `?id=eq.${encodeURIComponent(ticket.id)}`
+    );
+    if (sysMsg && /^[0-9a-f-]{36}$/i.test(String(actorId))) {
+      await syncToSupabase('support_messages', {
+        ticket_id: ticket.id,
+        sender_id: actorId,
+        sender_role: sysMsg.senderRole,
+        message: sysMsg.message,
+        created_at: nowIso,
+      });
+    }
+
+    return { ticket, systemMessage: sysMsg };
+  }
+
+  function getAdminDashboardStats() {
+    ensureSuperHeadAdmin();
+    const now = Date.now();
+    const customerAccounts = accounts.filter((a) => a.role !== 'head_admin' && !a.protected).map(sanitizeAccount);
+    let activeCustomers = 0;
+    let expiredCustomers = 0;
+    let expiringSoonCount = 0;
+    let totalPaidFromCustomersInr = 0;
+    let totalUpcomingBalanceInr = 0;
+
+    const customers = customerAccounts.map((acc) => {
+      const expiryMs = new Date(acc.validUntil).getTime() || now;
+      const daysLeft = Math.ceil((expiryMs - now) / (24 * 60 * 60 * 1000));
+      const isExpired = daysLeft <= 0;
+      const isExpiringSoon = daysLeft > 0 && daysLeft <= 7;
+      if (acc.status === 'active' && !isExpired) activeCustomers++;
+      if (isExpired) expiredCustomers++;
+      if (isExpiringSoon) expiringSoonCount++;
+      totalPaidFromCustomersInr += Number(acc.paidAmountInr || 0);
+      totalUpcomingBalanceInr += Number(acc.upcomingBalanceInr || 0);
+      return {
+        ...acc,
+        daysLeft,
+        isExpired,
+        isExpiringSoon,
+      };
+    });
+
+    const expiringSoonList = [...customers]
+      .filter((c) => c.daysLeft <= 14)
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+
+    const paidPrintRevenueInr = logs
+      .filter((l) => l.paymentStatus === 'paid')
+      .reduce((sum, l) => sum + Number(l.amountInr || 0), 0);
+
+    return {
+      totalCustomers: customers.length,
+      activeCustomers,
+      suspendedCustomers: customers.filter((c) => c.status !== 'active').length,
+      expiredCustomers,
+      expiringSoonCount,
+      totalPaymentReceivedInr: Math.round((totalPaidFromCustomersInr + paidPrintRevenueInr) * 100) / 100,
+      subscriptionPaidInr: Math.round(totalPaidFromCustomersInr * 100) / 100,
+      printRevenueInr: Math.round(paidPrintRevenueInr * 100) / 100,
+      totalUpcomingBalanceInr: Math.round(totalUpcomingBalanceInr * 100) / 100,
+      expiringSoonList,
+      customers,
+    };
+  }
+
+  return {
+    SUPER_HEAD_ADMIN_EMAIL,
+    DEFAULT_MOBILE_FEATURES,
+    listAccounts,
+    getAdminDashboardStats,
+    getAccountById,
+    getAccountByQrToken,
+    createAccount,
+    updateAccount: updateAccountStatus,
+    updateAccountStatus,
+    rotateShopQrToken,
+    deleteAccount,
+    authenticate,
+    extendAccountValidity,
+    submitRenewalRequest,
+    listRenewalRequests,
+    reviewRenewalRequest,
+    deductCredits,
+    pushGlobalConfig,
+    pullGlobalConfig,
+    testSupabaseConnection,
+    recordPrintLog,
+    listLogs,
+    recordTerminalHeartbeat,
+    listTerminalHeartbeats,
+    createBroadcast,
+    listBroadcasts,
+    createSupportTicket,
+    listSupportTickets,
+    getSupportTicketDetail,
+    addSupportMessage,
+    updateSupportTicketStatus,
+  };
+}
+
+module.exports = { createAccessAndLogStore, SUPER_HEAD_ADMIN_EMAIL };

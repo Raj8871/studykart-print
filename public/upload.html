@@ -1,0 +1,2459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyKart — Customer Print Portal</title>
+  <script src="/assets/pdf-lib.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      background: #f8fafc;
+      color: #0f172a;
+      padding: 0 0 40px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hero-bar {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 18px 16px 20px;
+      text-align: center;
+      border-bottom: 3px solid #0284c7;
+      margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(2, 132, 199, 0.22);
+      border: 1px solid rgba(2, 132, 199, 0.5);
+      color: #e0f2fe;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+    .hero-bar h1 { font-size: 20px; margin: 0 0 4px; font-weight: 700; line-height: 1.25; }
+    .hero-bar p { font-size: 12px; color: #94a3b8; margin: 0; }
+    .wrap { max-width: 500px; margin: 0 auto; padding: 0 14px; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 5px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      flex: 1 1 auto;
+      min-width: 78px;
+      border: none;
+      background: transparent;
+      color: #1e293b;
+      height: 36px;
+      padding: 0 8px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-sticky-48 {
+      position: sticky;
+      bottom: 10px;
+      z-index: 15;
+      width: 100%;
+      height: 48px;
+      border: none;
+      border-radius: 10px;
+      background: #0284c7;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(2, 132, 199, 0.3);
+    }
+    .btn-sticky-48:hover {
+      background: #0369a1;
+    }
+    .savings-badge {
+      display: none;
+      background: #dcfce7;
+      border: 1px solid #86efac;
+      color: #15803d;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    .mode-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .pill-choice {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      border-radius: 8px;
+      height: 36px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-choice.active {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #0284c7;
+    }
+    .tab-btn.active {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .field { margin-bottom: 12px; }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 5px;
+      color: #0f172a;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="file"],
+    select {
+      width: 100%;
+      height: 44px;
+      padding: 0 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 14px;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    input[type="file"] { padding-top: 9px; }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #0284c7;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+    }
+    .dropzone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 20px 12px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn {
+      width: 100%;
+      height: 48px;
+      padding: 0 20px;
+      border: none;
+      border-radius: 8px;
+      background: #0284c7;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #0369a1; }
+    .btn:disabled { opacity: 0.6; }
+    .btn-sm {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      background: #e2e8f0;
+      color: #1e293b;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-sm.active {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #ffffff;
+    }
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background-color: #94a3b8; border-radius: 999px; transition: 0.2s;
+    }
+    .slider:before {
+      position: absolute; content: ''; height: 20px; width: 20px; left: 2px; bottom: 2px;
+      background-color: #ffffff; border-radius: 50%; transition: 0.2s;
+    }
+    .switch input:checked + .slider { background-color: #0284c7; }
+    .switch input:checked + .slider:before { transform: translateX(20px); }
+    .toggle-line {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1;
+      border-radius: 6px; margin-bottom: 12px; font-size: 13px; font-weight: 600;
+    }
+    .crop-box {
+      display: none;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px;
+      margin-bottom: 12px;
+    }
+    .crop-canvas-wrap {
+      position: relative;
+      background: #0f172a;
+      border-radius: 10px;
+      overflow: hidden;
+      touch-action: none;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: center;
+    }
+    .crop-canvas-wrap canvas {
+      max-width: 100%;
+      max-height: 280px;
+      display: block;
+    }
+    .crop-toolbar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .preview-canvas {
+      width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+      background: #e2e8f0;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      border: 1px solid #cbd5e1;
+    }
+    .price-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 11px;
+      padding: 9px 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e3a8a;
+    }
+    .payment-box {
+      display: none;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 16px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      text-align: center;
+    }
+    .status-box {
+      display: none;
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      text-align: center;
+    }
+    .privacy-note {
+      margin-top: 14px;
+      font-size: 11px;
+      color: #64748b;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="hero-bar">
+    <div style="display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:4px;">
+      <div id="mobileShopLogo" style="width:44px; height:44px; border-radius:11px; overflow:hidden; background:#0F172A; border:1px solid rgba(2,132,199,0.55); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+        <svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" rx="9" fill="#0F172A"/><path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/><circle cx="29" cy="11" r="3.5" fill="#0284C7"/></svg>
+      </div>
+      <div style="text-align:left;">
+        <h1 id="shopTitle" style="margin:0; font-size:21px; font-weight:800; line-height:1.15;">StudyKart</h1>
+        <div id="shopBrandSub" style="font-size:12px; font-weight:600; color:#94a3b8;">StudyKart</div>
+      </div>
+    </div>
+    <p id="shopTagline">Scan &amp; Print Instantly &bull; Auto-deleted after printing</p>
+  </div>
+
+  <div class="wrap">
+    <!-- CLOSED-ACCESS LOGIN GATE (shown when Head Admin enables requireAccountLogin) -->
+    <div id="loginGate" class="card" style="display:none; margin-bottom:14px;">
+      <h2 style="margin:0 0 4px; font-size:16px;">Closed-Access Member Sign In</h2>
+      <p style="margin:0 0 12px; font-size:12px; color:#64748b;">Public signup is disabled. Sign in with credentials issued by the Head Admin.</p>
+      <div class="field"><label for="loginUser">Username</label><input type="text" id="loginUser" placeholder="Enter username" /></div>
+      <div class="field"><label for="loginPass">Password / PIN</label><input type="password" id="loginPass" placeholder="Enter password" /></div>
+      <button type="button" class="btn" id="btnMemberLogin">Sign In to Print</button>
+    </div>
+
+    <div id="memberBar" style="display:none; justify-content:space-between; align-items:center; background:#dcfce7; border:1px solid #86efac; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:#15803d;">
+      <span id="memberInfoText">Signed in</span>
+      <strong id="memberCreditsText"></strong>
+    </div>
+
+    <div id="portalMain">
+    <div class="tabs" id="mobileTabsNav">
+      <button class="tab-btn active" data-tab="file">Send File</button>
+      <button class="tab-btn" data-tab="idcard" data-feature-key="id_card_a4">ID Card A4</button>
+      <button class="tab-btn" data-tab="passport" data-feature-key="passport_photo">Passport</button>
+      <button class="tab-btn" data-tab="imgpdf" data-feature-key="image_to_pdf">Img &rarr; PDF</button>
+      <button class="tab-btn" data-tab="enhancer" data-feature-key="smart_doc_enhancer">Magic B&amp;W</button>
+      <button class="tab-btn" data-tab="nup" data-feature-key="multi_page_nup">Notes N-up</button>
+    </div>
+
+    <!-- TAB 1: DIRECT FILE / PDF + IMAGE CROPPER -->
+    <section id="panel-file" class="panel active">
+      <div class="card">
+        <form id="uploadForm">
+          <div class="field">
+            <label>Choose PDF or Photo</label>
+            <div class="dropzone" onclick="document.getElementById('fileInput').click()">
+              <div id="fileLabel" style="font-weight:700; color:#1e293b;">Tap to select PDF, JPG, or PNG</div>
+              <div style="font-size:11px; color:#64748b; margin-top:3px;">Images can be cropped &amp; rotated before printing</div>
+              <input type="file" id="fileInput" accept=".pdf,image/*" required hidden />
+            </div>
+          </div>
+
+          <div id="cropBox" class="crop-box">
+            <div style="font-size:11px; font-weight:700; color:#334155; margin-bottom:6px; text-align:center;">
+              Drag on image to crop (optional)
+            </div>
+            <div class="crop-canvas-wrap">
+              <canvas id="cropCanvas"></canvas>
+            </div>
+            <div class="crop-toolbar">
+              <button type="button" class="btn-sm active" data-crop-preset="full">Full</button>
+              <button type="button" class="btn-sm" data-crop-preset="idcard">ID Card</button>
+              <button type="button" class="btn-sm" data-crop-preset="passport">Passport</button>
+              <button type="button" class="btn-sm" data-crop-preset="a4">A4</button>
+              <button type="button" class="btn-sm" id="btnRotateCrop">Rotate 90&deg;</button>
+            </div>
+          </div>
+
+          <div id="pdfPageBox" class="crop-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span style="font-size:12px; font-weight:700; color:#0f172a;">Live PDF Preview &amp; Pages</span>
+              <span id="pdfPageBadge" style="font-size:11px; font-weight:700; background:#0284c7; color:#fff; padding:2px 8px; border-radius:999px;">0 pages</span>
+            </div>
+            <div id="pdfPageList" style="max-height:320px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:8px;"></div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="colorMode">Color Mode</label>
+              <select id="colorMode">
+                <option value="bw">Black &amp; White</option>
+                <option value="color">Color / Photo</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="copies">Quantity (Copies)</label>
+              <input type="number" id="copies" min="1" max="99" value="1" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="paperSize">Paper Size</label>
+              <select id="paperSize">
+                <option value="A4">A4</option>
+                <option value="4x6">4&times;6 Photo</option>
+                <option value="Letter">Letter</option>
+                <option value="Legal">Legal</option>
+                <option value="A5">A5</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="orientation">Orientation</label>
+              <select id="orientation">
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="pageRange">PDF Pages (Optional)</label>
+              <input type="text" id="pageRange" placeholder="all or 1-3,5" value="all" />
+            </div>
+            <div class="field">
+              <label for="customerName">Your Name (Optional)</label>
+              <input type="text" id="customerName" placeholder="e.g. Rahul" maxlength="50" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="fMarginMm">Page Margin / Border</label>
+            <select id="fMarginMm">
+              <option value="0" selected>No Margin (Full Page A4 Fit)</option>
+              <option value="4">Slim Margin (4mm)</option>
+              <option value="8">Standard Margin (8mm)</option>
+            </select>
+          </div>
+
+          <div class="toggle-line">
+            <span>Double-Sided (Duplex)</span>
+            <label class="switch">
+              <input type="checkbox" id="duplexToggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="price-bar" id="filePriceBar">
+            <span>Estimated Total (per page &times; qty):</span>
+            <span id="filePriceVal">&#8377;0</span>
+          </div>
+
+          <button type="submit" class="btn" id="submitBtn">Send to Counter Printer</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 2: AADHAAR / ID CARD A4 MAKER -->
+    <section id="panel-idcard" class="panel">
+      <div class="card">
+        <div class="field">
+          <label for="mIdFront">Front Side Photo (Aadhaar / ID)</label>
+          <input type="file" id="mIdFront" accept="image/*" />
+        </div>
+        <div class="field">
+          <label for="mIdBack">Back Side Photo (Aadhaar / ID)</label>
+          <input type="file" id="mIdBack" accept="image/*" />
+        </div>
+        <div class="row" style="margin-bottom:10px;">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;">
+            <input type="checkbox" id="mIdEnhance" checked /> Auto-Enhance
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0;">
+            <input type="checkbox" id="mIdBorder" checked /> Cut Border
+          </label>
+        </div>
+        <div class="field">
+          <label for="mIdLayout">A4 Alignment Layout</label>
+          <select id="mIdLayout">
+            <option value="stacked">Top &amp; Bottom Centered (Recommended)</option>
+            <option value="side">Side-by-Side (Left &amp; Right)</option>
+          </select>
+        </div>
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:10px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:12px;">Card Print Size &amp; Scaling</strong>
+            <label style="font-size:11px; font-weight:600; display:inline-flex; align-items:center; gap:4px; margin:0;">
+              <input type="checkbox" id="mIdSyncScale" checked />
+              Sync Front &amp; Back
+            </label>
+          </div>
+          <div class="mode-pills" style="margin-bottom:8px;">
+            <button type="button" class="pill-choice mob-id-preset" data-scale="100">CR80 100%</button>
+            <button type="button" class="pill-choice mob-id-preset active" data-scale="125">Readable 125%</button>
+            <button type="button" class="pill-choice mob-id-preset" data-scale="150">Large 150%</button>
+          </div>
+          <div class="field" style="margin-bottom:6px;">
+            <label for="mIdFrontScale" style="font-size:12px;">Front Size: <span id="mIdFrontScaleVal">125%</span></label>
+            <input type="range" id="mIdFrontScale" min="80" max="175" value="125" style="width:100%;" />
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label for="mIdBackScale" style="font-size:12px;">Back Size: <span id="mIdBackScaleVal">125%</span></label>
+            <input type="range" id="mIdBackScale" min="80" max="175" value="125" style="width:100%;" />
+          </div>
+        </div>
+        <canvas id="mIdCanvas" class="preview-canvas" width="1240" height="1754"></canvas>
+        <div class="row">
+          <div class="field">
+            <label for="mIdCopies">Quantity (Copies)</label>
+            <input type="number" id="mIdCopies" min="1" max="99" value="1" />
+          </div>
+          <div class="field">
+            <label for="mIdColor">Color Mode</label>
+            <select id="mIdColor">
+              <option value="color">Color</option>
+              <option value="bw">Black &amp; White</option>
+            </select>
+          </div>
+        </div>
+        <div class="price-bar" id="idPriceBar">
+          <span>ID Card A4 Total:</span>
+          <span id="idPriceVal">&#8377;0</span>
+        </div>
+        <button type="button" class="btn" id="btnSendMobileId">Send ID Card A4 to Print</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: PASSPORT PHOTO SHEET -->
+    <section id="panel-passport" class="panel">
+      <div class="card">
+        <div class="field">
+          <label for="mPassInput">Select Portrait Photo</label>
+          <input type="file" id="mPassInput" accept="image/*" />
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="mPassSheet">Sheet Size</label>
+            <select id="mPassSheet">
+              <option value="4x6">4&times;6 Photo Sheet</option>
+              <option value="A4">A4 Sheet</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mPassCount">Photo Count</label>
+            <select id="mPassCount">
+              <option value="6">6 Photos</option>
+              <option value="8" selected>8 Photos</option>
+              <option value="12">12 Photos</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="mPassCanvas" class="preview-canvas" width="1200" height="1800"></canvas>
+        <div class="row">
+          <div class="field">
+            <label for="mPassCopies">Quantity (Copies)</label>
+            <input type="number" id="mPassCopies" min="1" max="99" value="1" />
+          </div>
+          <div class="field">
+            <label for="mPassColor">Color Mode</label>
+            <select id="mPassColor">
+              <option value="color">Color</option>
+              <option value="bw">Black &amp; White</option>
+            </select>
+          </div>
+        </div>
+        <div class="price-bar" id="passPriceBar">
+          <span>Passport Sheet Total:</span>
+          <span id="passPriceVal">&#8377;0</span>
+        </div>
+        <button type="button" class="btn" id="btnSendMobilePass">Send Passport Sheet to Print</button>
+      </div>
+    </section>
+
+    <!-- TAB 4: IMAGE TO PDF & COMPRESS -->
+    <section id="panel-imgpdf" class="panel">
+      <div class="card">
+        <div class="field">
+          <label for="mPdfImages">Select One or More Photos</label>
+          <input type="file" id="mPdfImages" accept="image/*" multiple />
+        </div>
+        <div class="field">
+          <label for="mPdfQuality">Compression Quality: <span id="mQualityVal">80%</span></label>
+          <input type="range" id="mPdfQuality" min="25" max="95" value="80" style="width:100%;" />
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="mPdfCopies">Quantity (Copies)</label>
+            <input type="number" id="mPdfCopies" min="1" max="99" value="1" />
+          </div>
+          <div class="field">
+            <label for="mPdfColor">Color Mode</label>
+            <select id="mPdfColor">
+              <option value="bw">Black &amp; White</option>
+              <option value="color">Color</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="mPdfPaper">Paper Size</label>
+            <select id="mPdfPaper">
+              <option value="A4">A4</option>
+              <option value="Letter">Letter</option>
+              <option value="Legal">Legal</option>
+              <option value="A5">A5</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mPdfMarginMm">Page Margin</label>
+            <select id="mPdfMarginMm">
+              <option value="0" selected>No Margin (Full A4)</option>
+              <option value="4">Slim (4mm)</option>
+              <option value="8">Standard (8mm)</option>
+            </select>
+          </div>
+        </div>
+        <div class="price-bar" id="pdfPriceBar">
+          <span>Estimated PDF Total:</span>
+          <span id="pdfPriceVal">&#8377;0</span>
+        </div>
+        <button type="button" class="btn" id="btnSendMobilePdf">Create PDF &amp; Send to Print</button>
+      </div>
+    </section>
+
+    <!-- TAB 5: SMART DOCUMENT ENHANCER (MAGIC B&W - 100% CLIENT-SIDE CANVAS) -->
+    <section id="panel-enhancer" class="panel" data-feature-key="smart_doc_enhancer">
+      <div class="card">
+        <div class="field">
+          <label for="enhFileInput">Upload Photo or Document Scan (100% Local Browser Processing)</label>
+          <input type="file" id="enhFileInput" accept="image/*" />
+        </div>
+
+        <label style="margin-bottom:6px;">Filter Preset</label>
+        <div class="mode-pills" id="enhFilterPills">
+          <button type="button" class="pill-choice" data-enh-mode="original">Original</button>
+          <button type="button" class="pill-choice active" data-enh-mode="magic_bw">Magic B&amp;W</button>
+          <button type="button" class="pill-choice" data-enh-mode="sharp_text">Sharp Text</button>
+        </div>
+
+        <div class="field">
+          <label for="enhStrengthSlider">Enhancement Strength: <span id="enhStrengthVal">75%</span></label>
+          <input type="range" id="enhStrengthSlider" min="0" max="100" value="75" style="width:100%;" />
+        </div>
+
+        <div id="enhPreviewBox" style="display:none; margin-bottom:12px;">
+          <div style="font-size:11px; font-weight:700; color:#475569; text-align:center; margin-bottom:6px;">
+            Drag Split Line: Before (Left) vs Enhanced (Right)
+          </div>
+          <div style="position:relative; background:#0f172a; border-radius:10px; overflow:hidden; touch-action:none; display:flex; justify-content:center;">
+            <canvas id="enhPreviewCanvas" style="max-width:100%; max-height:320px; display:block; cursor:ew-resize;"></canvas>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" class="btn-sm" id="btnEnhSendToCrop" style="flex:1; height:38px;">Rotate &amp; 3x3 Crop</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="enhCopies">Quantity (Copies)</label>
+            <input type="number" id="enhCopies" min="1" max="99" value="1" />
+          </div>
+          <div class="field">
+            <label for="enhColorMode">Output Mode</label>
+            <select id="enhColorMode">
+              <option value="bw" selected>Black &amp; White (Default)</option>
+              <option value="color">Color</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="price-bar" id="enhPriceBar">
+          <span>Estimated Print Cost:</span>
+          <span id="enhPriceVal">&#8377;2</span>
+        </div>
+
+        <button type="button" class="btn-sticky-48" id="btnEnhApplyContinue">Apply &amp; Continue</button>
+      </div>
+    </section>
+
+    <!-- TAB 6: MULTI-PAGE NOTES SAVER (N-UP CLIENT-SIDE PDF-LIB IMPOSITION) -->
+    <section id="panel-nup" class="panel" data-feature-key="multi_page_nup">
+      <div class="card">
+        <div class="field">
+          <label for="nupPdfInput">Select Multi-Page PDF Notes (Merged Locally in Browser)</label>
+          <input type="file" id="nupPdfInput" accept="application/pdf,.pdf" />
+        </div>
+
+        <label style="margin-bottom:6px;">Pages Per Sheet (N-up Layout)</label>
+        <div class="mode-pills" id="nupFactorPills">
+          <button type="button" class="pill-choice" data-nup="1">1-up</button>
+          <button type="button" class="pill-choice" data-nup="2">2-up</button>
+          <button type="button" class="pill-choice active" data-nup="4">4-up (2&times;2)</button>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="nupOrientSelect">A4 Orientation</label>
+            <select id="nupOrientSelect">
+              <option value="portrait" selected>Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="nupColorMode">Color Mode</label>
+            <select id="nupColorMode">
+              <option value="bw" selected>Black &amp; White (Default)</option>
+              <option value="color">Color</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="nupPageRange">Page Range</label>
+            <input type="text" id="nupPageRange" value="all" placeholder="all or 1-8" />
+          </div>
+          <div class="field">
+            <label for="nupCopies">Copies</label>
+            <input type="number" id="nupCopies" min="1" max="99" value="1" />
+          </div>
+        </div>
+
+        <div class="toggle-line">
+          <span>Double-Sided (Duplex) Sheet Saving</span>
+          <label class="switch">
+            <input type="checkbox" id="nupDuplexToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:10px; text-align:center; margin-bottom:12px;">
+          <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:6px;">Live A4 Sheet Preview</div>
+          <canvas id="nupGridPreviewCanvas" width="360" height="480" style="max-width:100%; width:240px; height:auto; background:#fff; border:1px solid #94a3b8; border-radius:6px; box-shadow:0 4px 12px rgba(15,23,42,0.08);"></canvas>
+          <div id="nupPagerRow" style="display:none; align-items:center; justify-content:center; gap:10px; margin-top:8px;">
+            <button type="button" class="btn-sm" id="btnNupPrevSheet">&larr; Prev</button>
+            <span id="nupSheetIndicator" style="font-size:12px; font-weight:700; color:#0f172a;">Sheet 1 / 1</span>
+            <button type="button" class="btn-sm" id="btnNupNextSheet">Next &rarr;</button>
+          </div>
+          <div id="nupSummaryMeta" style="font-size:12px; color:#334155; font-weight:600; margin-top:6px;">Select a PDF to see your live sheet preview &amp; savings.</div>
+        </div>
+
+        <div id="nupSavingsBadge" class="savings-badge">Saves 75% Paper</div>
+
+        <button type="button" class="btn-sticky-48" id="btnQueueNupPrint">Queue Print (&#8377;0)</button>
+      </div>
+    </section>
+
+    <!-- PAYMENT BOX (RAZORPAY OR UPI) -->
+    <div id="paymentBox" class="payment-box">
+      <strong id="payTitle" style="font-size:16px; color:#92400e;">Payment Required to Print</strong>
+      <p id="payAmountText" style="font-size:22px; font-weight:800; color:#0f172a; margin:6px 0;"></p>
+      <div id="upiArea" style="display:none;">
+        <div style="font-size:12px; font-weight:700; color:#92400e; margin-bottom:4px;">Scan QR inside GPay, PhonePe, or Paytm</div>
+        <img id="upiQrImg" alt="UPI QR" style="width:190px; height:190px; border-radius:10px; background:#fff; padding:6px; margin:6px auto; display:block;" />
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button type="button" class="btn-sm" id="btnSaveUpiQr" style="flex:1; height:38px;">Save QR PNG</button>
+          <button type="button" class="btn-sm" id="btnCopyUpiId" style="flex:1; height:38px;">Copy UPI ID</button>
+        </div>
+        <a id="upiDeepLink" class="btn" style="display:flex; align-items:center; justify-content:center; text-decoration:none; margin-top:8px;">Pay with UPI App (Merchant UPI)</a>
+        <p style="margin-top:8px; font-size:11px; color:#78350f; line-height:1.4;">Note: If your UPI ID is a personal account, NPCI blocks direct web-link transfers ("cannot send money using this method"). Scan the QR above or tap <strong>Save QR PNG / Copy UPI ID</strong> instead, then confirm at the counter.</p>
+      </div>
+      <div id="rzpArea" style="display:none;">
+        <button type="button" class="btn" id="btnPayRazorpay">Pay Now with Razorpay</button>
+      </div>
+      <button type="button" class="btn" id="btnPayCredits" style="display:none; margin-top:8px; background:#16a34a;">Pay Using Account Credits</button>
+    </div>
+
+    </div><!-- /portalMain -->
+
+    <div id="statusBox" class="status-box">
+      <strong id="statusTitle">Uploaded! Waiting at counter...</strong>
+      <p id="statusDesc" style="margin-top:4px; font-size:12px; color:#166534;"></p>
+      <button type="button" class="btn" id="btnOpenInvoice" style="display:none; margin-top:10px;">View &amp; Download Invoice</button>
+    </div>
+
+    <p class="privacy-note">Your files stay on the shop's local network and are automatically purged after printing.</p>
+  </div>
+
+  <!-- MOBILE ID CARD STEP-BY-STEP CROPPER MODAL -->
+  <div id="mIdCropModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); backdrop-filter:blur(4px); z-index:98; align-items:center; justify-content:center; padding:14px;">
+    <div style="width:100%; max-width:440px; background:#fff; border-radius:14px; padding:16px; border:1px solid #cbd5e1;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong id="mIdCropTitle" style="font-size:15px;">Crop ID Card Side</strong>
+        <button type="button" class="btn-sm" id="btnCancelMobIdCrop">Cancel</button>
+      </div>
+      <div style="background:#0f172a; border-radius:8px; overflow:hidden; touch-action:none; display:flex; justify-content:center; margin-bottom:10px;">
+        <canvas id="mIdCropCanvas" style="max-width:100%; max-height:300px; display:block;"></canvas>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn-sm" id="btnRotateMobIdCrop" style="height:44px; flex:0 0 100px;">Rotate 90&deg;</button>
+        <button type="button" class="btn" id="btnApplyMobIdCrop" style="height:44px; flex:1;">Crop &amp; Submit Side</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT COMPLETE POPUP & INVOICE MODAL -->
+  <div id="invoiceModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); backdrop-filter:blur(4px); z-index:99; align-items:center; justify-content:center; padding:16px;">
+    <div style="width:100%; max-width:400px; background:#fff; border-radius:20px; padding:20px; box-shadow:0 20px 40px rgba(0,0,0,0.25);">
+      <div style="text-align:center; margin-bottom:12px;">
+        <div style="display:inline-block; background:#dcfce7; color:#15803d; font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; margin-bottom:6px;">PRINT COMPLETE</div>
+        <h2 id="invShopName" style="margin:0; font-size:20px; color:#0f172a;">StudyKart</h2>
+        <p id="invDate" style="margin:2px 0 0; font-size:11px; color:#64748b;"></p>
+      </div>
+      <div style="border-top:1px dashed #cbd5e1; border-bottom:1px dashed #cbd5e1; padding:12px 0; font-size:13px; display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Document:</span><strong id="invDocName" style="max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></strong></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Details:</span><span id="invDetails"></span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Price / Unit:</span><span id="invUnit"></span></div>
+        <div style="display:flex; justify-content:space-between; font-size:16px; margin-top:4px; padding-top:6px; border-top:1px solid #f1f5f9;"><strong>Total Paid:</strong><strong id="invTotal" style="color:#16a34a;"></strong></div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" class="btn" id="btnDownloadInvoicePng" style="flex:1;">Download Invoice</button>
+        <button type="button" class="btn" id="btnCloseInvoice" style="flex:0 0 90px; background:#e2e8f0; color:#0f172a; box-shadow:none;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token = window.location.pathname.split('/').filter(Boolean).pop();
+    let shopCfg = {
+      shopName: 'Study Card Print',
+      qrTagline: 'Scan & Print Instantly • Auto-deleted after printing',
+      paymentMode: 'off',
+      rateBwPerPage: 2,
+      rateColorPerPage: 10,
+      rateSpecialSheet: 20,
+      ratePassport6: 30,
+      ratePassport8: 40,
+      ratePassport12: 50,
+    };
+
+    let activeJobId = null;
+    let activeJobData = null;
+    let loggedInAccount = null;
+    let loggedInPassword = '';
+    let selectedPdfTotalPages = 1;
+    let isPdfSelected = false;
+    let mIdFrontImg = null;
+    let mIdBackImg = null;
+    let mPassImg = null;
+
+    // Image Cropper State for Tab 1 (with 3x3 grid + 40px corner drag handles)
+    const cropState = {
+      img: null,
+      rotation: 0,
+      rect: null, // normalized { x, y, w, h } in 0..1
+      dragMode: null, // 'nw' | 'ne' | 'sw' | 'se' | 'new'
+      startX: 0,
+      startY: 0,
+    };
+
+    let activeMobileFeatures = {
+      id_card_a4: true,
+      passport_photo: true,
+      image_to_pdf: true,
+      smart_doc_enhancer: true,
+      multi_page_nup: true,
+    };
+    const TAB_FEATURE_MAP = {
+      idcard: 'id_card_a4',
+      passport: 'passport_photo',
+      imgpdf: 'image_to_pdf',
+      enhancer: 'smart_doc_enhancer',
+      nup: 'multi_page_nup',
+    };
+
+    function applyMobileFeatureFlags(flags = {}) {
+      activeMobileFeatures = {
+        id_card_a4: flags.id_card_a4 !== false,
+        passport_photo: flags.passport_photo !== false,
+        image_to_pdf: flags.image_to_pdf !== false,
+        smart_doc_enhancer: flags.smart_doc_enhancer !== false,
+        multi_page_nup: flags.multi_page_nup !== false,
+      };
+      let needsFallback = false;
+      document.querySelectorAll('#mobileTabsNav .tab-btn[data-feature-key]').forEach((btn) => {
+        const key = btn.dataset.featureKey;
+        const enabled = activeMobileFeatures[key] !== false;
+        btn.style.display = enabled ? '' : 'none';
+        if (!enabled && btn.classList.contains('active')) {
+          needsFallback = true;
+        }
+      });
+      if (needsFallback) {
+        document.querySelector('#mobileTabsNav .tab-btn[data-tab="file"]')?.click();
+      }
+    }
+
+    function openRequestedToolFromHashOrQuery() {
+      const reqTool =
+        new URLSearchParams(window.location.search).get('tool') ||
+        window.location.hash.replace(/^#/, '');
+      if (!reqTool || reqTool === 'file') return;
+      const featureKey = TAB_FEATURE_MAP[reqTool] || reqTool;
+      const tabKey = Object.keys(TAB_FEATURE_MAP).find((k) => TAB_FEATURE_MAP[k] === featureKey) || reqTool;
+      if (activeMobileFeatures[featureKey] === false) {
+        document.querySelector('#mobileTabsNav .tab-btn[data-tab="file"]')?.click();
+        return;
+      }
+      document.querySelector(`#mobileTabsNav .tab-btn[data-tab="${tabKey}"]`)?.click();
+    }
+
+    function applyMobileTheme(theme) {
+      if (!theme || typeof theme !== 'object') return;
+      if (theme.canvasBg) document.body.style.background = theme.canvasBg;
+      if (theme.headerBg) {
+        const hb = document.querySelector('.hero-bar');
+        if (hb) hb.style.background = theme.headerBg;
+      }
+      if (theme.baseFontSizePx) {
+        document.body.style.fontSize = `${theme.baseFontSizePx}px`;
+      }
+      let dyn = document.getElementById('dynamicMobileTheme');
+      if (!dyn) {
+        dyn = document.createElement('style');
+        dyn.id = 'dynamicMobileTheme';
+        document.head.appendChild(dyn);
+      }
+      const pColor = /^#[0-9a-f]{3,8}$/i.test(theme.primaryColor || '') ? theme.primaryColor : '#0284c7';
+      const hBg = /^#[0-9a-f]{3,8}$/i.test(theme.headerBg || '') ? theme.headerBg : '#0f172a';
+      const radius = Number(theme.cardRadiusPx) || 10;
+      dyn.textContent = `
+        .hero-bar { border-bottom-color: ${pColor} !important; background: ${hBg} !important; }
+        .tab-btn.active { background: ${pColor} !important; color: #fff !important; }
+        .btn-sticky-48 { background: ${pColor} !important; }
+        .card { border-radius: ${radius}px !important; }
+      `;
+    }
+
+    // Load Shop Config (Public sanitized fields only — no secrets!)
+    async function initPortalConfig() {
+      try {
+        const res = await fetch('/api/session?token=' + encodeURIComponent(token));
+        const data = await res.json();
+        if (data.config) {
+          shopCfg = { ...shopCfg, ...data.config };
+          applyMobileTheme(shopCfg.theme);
+          const shopDisplay = data.shop?.shopName || shopCfg.shopName || 'StudyKart';
+          const logoUrl = data.shop?.shopLogo || shopCfg.shopLogo || '';
+          document.getElementById('shopTitle').textContent = shopDisplay;
+          document.getElementById('shopBrandSub').textContent = 'StudyKart';
+          if (logoUrl && /^data:image\//i.test(logoUrl)) {
+            document.getElementById('mobileShopLogo').innerHTML = `<img src="${logoUrl}" alt="Shop Logo" style="width:100%;height:100%;object-fit:cover;" />`;
+          }
+          document.title = `${shopDisplay} — StudyKart Print Portal`;
+          document.getElementById('shopTagline').textContent = shopCfg.qrTagline || '';
+          document.getElementById('duplexToggle').checked = shopCfg.defaultDuplex === true;
+          applyMobileFeatureFlags(data.mobileFeatures || data.shop?.mobileFeatures || {});
+          openRequestedToolFromHashOrQuery();
+          if (shopCfg.requireAccountLogin && !loggedInAccount) {
+            document.getElementById('loginGate').style.display = 'block';
+            document.getElementById('portalMain').style.display = 'none';
+          }
+          updatePricePreviews();
+        }
+      } catch {}
+    }
+
+    document.getElementById('btnMemberLogin').addEventListener('click', async () => {
+      const username = document.getElementById('loginUser').value.trim();
+      const password = document.getElementById('loginPass').value;
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Login failed');
+      loggedInAccount = data.account;
+      loggedInPassword = password;
+      document.getElementById('loginGate').style.display = 'none';
+      document.getElementById('portalMain').style.display = 'block';
+      document.getElementById('memberBar').style.display = 'flex';
+      document.getElementById('memberInfoText').textContent = `${loggedInAccount.username} (Valid: ${new Date(loggedInAccount.validUntil).toLocaleDateString()})`;
+      document.getElementById('memberCreditsText').textContent = `Credits: ₹${loggedInAccount.creditsInr || 0}`;
+    });
+
+    function countSelectedPdfPages(totalPages, rangeStr) {
+      const range = String(rangeStr || 'all').trim().toLowerCase();
+      if (!range || range === 'all') return Math.max(1, totalPages);
+      const selected = new Set();
+      for (const part of range.split(',')) {
+        const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
+        if (m) {
+          const a = parseInt(m[1], 10);
+          const b = m[2] ? parseInt(m[2], 10) : a;
+          for (let p = Math.min(a, b); p <= Math.max(a, b); p++) {
+            if (p >= 1 && p <= totalPages) selected.add(p);
+          }
+        }
+      }
+      return selected.size > 0 ? selected.size : Math.max(1, totalPages);
+    }
+
+    function updatePricePreviews() {
+      const show = shopCfg.paymentMode === 'razorpay' || shopCfg.paymentMode === 'upi';
+      ['filePriceBar', 'idPriceBar', 'passPriceBar', 'pdfPriceBar'].forEach((id) => {
+        document.getElementById(id).style.display = show ? 'flex' : 'none';
+      });
+      if (!show) return;
+
+      const fCopies = Math.max(1, parseInt(document.getElementById('copies').value, 10) || 1);
+      const fRate = document.getElementById('colorMode').value === 'color' ? shopCfg.rateColorPerPage : shopCfg.rateBwPerPage;
+      const fPages = isPdfSelected ? countSelectedPdfPages(selectedPdfTotalPages, document.getElementById('pageRange').value) : 1;
+      document.getElementById('filePriceVal').textContent = `₹${(fRate * fPages * fCopies).toFixed(0)} (${fPages}p × ${fCopies})`;
+
+      const idCopies = Math.max(1, parseInt(document.getElementById('mIdCopies').value, 10) || 1);
+      document.getElementById('idPriceVal').textContent = `₹${(shopCfg.rateSpecialSheet * idCopies).toFixed(0)}`;
+
+      const pCopies = Math.max(1, parseInt(document.getElementById('mPassCopies').value, 10) || 1);
+      const pCount = parseInt(document.getElementById('mPassCount').value, 10);
+      const pRate = pCount === 6 ? shopCfg.ratePassport6 : pCount === 12 ? shopCfg.ratePassport12 : shopCfg.ratePassport8;
+      document.getElementById('passPriceVal').textContent = `₹${(pRate * pCopies).toFixed(0)}`;
+
+      const pdfCopies = Math.max(1, parseInt(document.getElementById('mPdfCopies').value, 10) || 1);
+      const pdfPages = Math.max(1, (document.getElementById('mPdfImages').files || []).length);
+      const pdfRate = document.getElementById('mPdfColor').value === 'color' ? shopCfg.rateColorPerPage : shopCfg.rateBwPerPage;
+      document.getElementById('pdfPriceVal').textContent = `₹${(pdfRate * pdfPages * pdfCopies).toFixed(0)}`;
+    }
+
+    ['colorMode', 'copies', 'pageRange', 'mIdCopies', 'mPassCopies', 'mPassCount', 'mPdfCopies', 'mPdfColor', 'mPdfImages'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', updatePricePreviews);
+      document.getElementById(id).addEventListener('input', updatePricePreviews);
+    });
+    function refreshSendFilePdfPreviewFilter() {
+      const isBw = document.getElementById('colorMode').value === 'bw';
+      document.querySelectorAll('#pdfPageList canvas').forEach((cv) => {
+        cv.style.filter = isBw ? 'grayscale(100%) contrast(1.08)' : 'none';
+      });
+    }
+    document.getElementById('colorMode').addEventListener('change', () => {
+      if (cropState.img) drawCropCanvas();
+      refreshSendFilePdfPreviewFilter();
+    });
+
+    // Tab switching (with feature-gate check)
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fk = btn.dataset.featureKey;
+        if (fk && activeMobileFeatures[fk] === false) {
+          alert('This tool is currently disabled by the shop.');
+          return;
+        }
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`panel-${btn.dataset.tab}`).classList.add('active');
+      });
+    });
+
+    function loadImg(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = r.result;
+        };
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+    }
+
+    // --- Interactive Image Cropper ---
+    function getRotatedDimensions() {
+      if (!cropState.img) return { w: 1, h: 1 };
+      const odd = cropState.rotation % 180 !== 0;
+      return {
+        w: odd ? cropState.img.height : cropState.img.width,
+        h: odd ? cropState.img.width : cropState.img.height,
+      };
+    }
+
+    function drawCropCanvas() {
+      const canvas = document.getElementById('cropCanvas');
+      if (!cropState.img) return;
+      const { w, h } = getRotatedDimensions();
+      const maxW = 460;
+      const scale = Math.min(1, maxW / w);
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      const ctx = canvas.getContext('2d');
+
+      ctx.save();
+      if (document.getElementById('colorMode').value === 'bw') {
+        ctx.filter = 'grayscale(100%)';
+      }
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((cropState.rotation * Math.PI) / 180);
+      const drawW = cropState.img.width * scale;
+      const drawH = cropState.img.height * scale;
+      ctx.drawImage(cropState.img, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+
+      const r = cropState.rect || { x: 0, y: 0, w: 1, h: 1 };
+      const rx = r.x * canvas.width;
+      const ry = r.y * canvas.height;
+      const rw = r.w * canvas.width;
+      const rh = r.h * canvas.height;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.fillRect(0, 0, canvas.width, ry);
+      ctx.fillRect(0, ry + rh, canvas.width, canvas.height - (ry + rh));
+      ctx.fillRect(0, ry, rx, rh);
+      ctx.fillRect(rx + rw, ry, canvas.width - (rx + rw), rh);
+
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(rx, ry, rw, rh);
+
+      // 3x3 Alignment Grid inside crop box
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g <= 2; g++) {
+        ctx.beginPath();
+        ctx.moveTo(rx + (rw * g) / 3, ry);
+        ctx.lineTo(rx + (rw * g) / 3, ry + rh);
+        ctx.moveTo(rx, ry + (rh * g) / 3);
+        ctx.lineTo(rx + rw, ry + (rh * g) / 3);
+        ctx.stroke();
+      }
+
+      // 14x14px Cobalt corner handles with 2px white border (40x40px touch hitbox)
+      const corners = [
+        [rx, ry],
+        [rx + rw, ry],
+        [rx, ry + rh],
+        [rx + rw, ry + rh],
+      ];
+      corners.forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#0284c7';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      });
+    }
+
+    function exportCroppedBlob() {
+      return new Promise((resolve) => {
+        const { w, h } = getRotatedDimensions();
+        const r = cropState.rect || { x: 0, y: 0, w: 1, h: 1 };
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = w;
+        fullCanvas.height = h;
+        const fctx = fullCanvas.getContext('2d');
+        fctx.translate(w / 2, h / 2);
+        fctx.rotate((cropState.rotation * Math.PI) / 180);
+        fctx.drawImage(cropState.img, -cropState.img.width / 2, -cropState.img.height / 2);
+
+        const sx = Math.max(0, Math.round(r.x * w));
+        const sy = Math.max(0, Math.round(r.y * h));
+        const sw = Math.max(10, Math.round(r.w * w));
+        const sh = Math.max(10, Math.round(r.h * h));
+
+        const out = document.createElement('canvas');
+        out.width = sw;
+        out.height = sh;
+        out.getContext('2d').drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        out.toBlob((blob) => resolve(blob), 'image/jpeg', 0.94);
+      });
+    }
+
+    const cropCanvas = document.getElementById('cropCanvas');
+    cropCanvas.addEventListener('pointerdown', (e) => {
+      const rect = cropCanvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const nx = Math.max(0, Math.min(1, px / rect.width));
+      const ny = Math.max(0, Math.min(1, py / rect.height));
+      const r = cropState.rect || { x: 0, y: 0, w: 1, h: 1 };
+
+      // 40x40px touch hitbox check on the 4 corner handles
+      const corners = [
+        { mode: 'nw', x: r.x * rect.width, y: r.y * rect.height },
+        { mode: 'ne', x: (r.x + r.w) * rect.width, y: r.y * rect.height },
+        { mode: 'sw', x: r.x * rect.width, y: (r.y + r.h) * rect.height },
+        { mode: 'se', x: (r.x + r.w) * rect.width, y: (r.y + r.h) * rect.height },
+      ];
+      const hit = corners.find((c) => Math.abs(px - c.x) <= 20 && Math.abs(py - c.y) <= 20);
+      cropState.dragMode = hit ? hit.mode : 'new';
+      cropState.startX = nx;
+      cropState.startY = ny;
+    });
+    cropCanvas.addEventListener('pointermove', (e) => {
+      if (!cropState.dragMode) return;
+      const rect = cropCanvas.getBoundingClientRect();
+      const curX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const curY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const r = cropState.rect || { x: 0, y: 0, w: 1, h: 1 };
+      const minSize = 0.08;
+
+      if (cropState.dragMode === 'new') {
+        cropState.rect = {
+          x: Math.min(cropState.startX, curX),
+          y: Math.min(cropState.startY, curY),
+          w: Math.max(minSize, Math.abs(curX - cropState.startX)),
+          h: Math.max(minSize, Math.abs(curY - cropState.startY)),
+        };
+      } else {
+        let x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
+        if (cropState.dragMode.includes('w')) x1 = Math.min(curX, x2 - minSize);
+        if (cropState.dragMode.includes('e')) x2 = Math.max(curX, x1 + minSize);
+        if (cropState.dragMode.includes('n')) y1 = Math.min(curY, y2 - minSize);
+        if (cropState.dragMode.includes('s')) y2 = Math.max(curY, y1 + minSize);
+        cropState.rect = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      }
+      drawCropCanvas();
+    });
+    window.addEventListener('pointerup', () => { cropState.dragMode = null; });
+
+    document.querySelectorAll('[data-crop-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-crop-preset]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = btn.dataset.cropPreset;
+        if (p === 'full') {
+          cropState.rect = { x: 0, y: 0, w: 1, h: 1 };
+        } else {
+          const { w, h } = getRotatedDimensions();
+          const target = p === 'idcard' ? 85.6 / 54 : p === 'passport' ? 3.5 / 4.5 : 210 / 297;
+          const cur = w / h;
+          let rw = 0.9, rh = 0.9;
+          if (cur > target) { rw = (rh * target) / cur; } else { rh = (rw * cur) / target; }
+          cropState.rect = { x: (1 - rw) / 2, y: (1 - rh) / 2, w: rw, h: rh };
+        }
+        drawCropCanvas();
+      });
+    });
+
+    document.getElementById('btnRotateCrop').addEventListener('click', () => {
+      cropState.rotation = (cropState.rotation + 90) % 360;
+      cropState.rect = { x: 0, y: 0, w: 1, h: 1 };
+      drawCropCanvas();
+    });
+
+    // --- Razorpay & UPI Payment ---
+    async function launchRazorpayCheckout(job) {
+      if (!window.Razorpay) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+          s.onload = resolve;
+          s.onerror = () => reject(new Error('Could not load Razorpay Checkout. Check internet connection.'));
+          document.head.appendChild(s);
+        });
+      }
+
+      const orderRes = await fetch(`/api/jobs/${job.id}/razorpay-order`, { method: 'POST' });
+      const order = await orderRes.json();
+      if (!orderRes.ok) throw new Error(order.error || 'Could not start Razorpay order');
+
+      const rzp = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: order.shopName,
+        description: `Print Job: ${job.originalName}`,
+        order_id: order.orderId,
+        handler: async (response) => {
+          const vRes = await fetch(`/api/jobs/${job.id}/razorpay-verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(response),
+          });
+          const vData = await vRes.json();
+          if (!vRes.ok) {
+            alert(vData.error || 'Payment verification failed');
+            return;
+          }
+          document.getElementById('paymentBox').style.display = 'none';
+          document.getElementById('statusBox').style.display = 'block';
+          document.getElementById('statusTitle').textContent = 'Payment Verified! Printing Now...';
+          document.getElementById('statusDesc').textContent = `Paid ₹${job.amountInr} • Sent to printer`;
+        },
+      });
+      rzp.open();
+    }
+
+    async function submitJobBlob(blob, filename, opts, btnEl, defaultLabel) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Preparing file...';
+      document.getElementById('paymentBox').style.display = 'none';
+      try {
+        const rawBuf = await blob.arrayBuffer();
+        const safeBlob = new Blob([rawBuf], { type: blob.type || 'application/octet-stream' });
+
+        const form = new FormData();
+        form.append('file', safeBlob, filename);
+        form.append('colorMode', opts.colorMode || 'bw');
+        form.append('duplex', opts.duplex !== undefined ? String(Boolean(opts.duplex)) : 'false');
+        form.append('copies', String(opts.copies || 1));
+        form.append('paperSize', opts.paperSize || 'A4');
+        form.append('orientation', opts.orientation || 'portrait');
+        form.append('pageRange', opts.pageRange || 'all');
+        form.append('pageMarginMm', opts.pageMarginMm !== undefined ? String(opts.pageMarginMm) : '0');
+        form.append('toolType', opts.toolType || 'document');
+        if (opts.passportCount) form.append('passportCount', String(opts.passportCount));
+        if (loggedInAccount) {
+          form.append('accountUsername', loggedInAccount.username);
+          form.append('accountPassword', loggedInPassword);
+        }
+        form.append('customerName', opts.customerName || loggedInAccount?.username || 'Mobile Customer');
+
+        const data = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', `/api/upload/${encodeURIComponent(token)}`, true);
+          xhr.timeout = 60000;
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable) {
+              btnEl.textContent = `Sending... ${Math.round((ev.loaded / ev.total) * 100)}%`;
+            }
+          };
+          xhr.onload = () => {
+            let parsed = {};
+            try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+            else reject(new Error(parsed.error || `Server error (${xhr.status})`));
+          };
+          xhr.onerror = () => reject(new Error('Network connection lost. Check Wi-Fi or Windows Firewall on port 4721.'));
+          xhr.ontimeout = () => reject(new Error('Upload timed out. Please try again.'));
+          xhr.send(form);
+        });
+
+        activeJobId = data.job.id;
+        activeJobData = data.job;
+        if (data.paymentRequired) {
+          const payBox = document.getElementById('paymentBox');
+          payBox.style.display = 'block';
+          document.getElementById('payAmountText').textContent = `Total: ₹${data.job.amountInr}`;
+          document.getElementById('statusBox').style.display = 'none';
+
+          if (data.paymentMode === 'upi' && data.upi) {
+            document.getElementById('upiArea').style.display = 'block';
+            document.getElementById('rzpArea').style.display = 'none';
+            document.getElementById('upiQrImg').src = data.upi.upiQrDataUrl;
+            document.getElementById('upiDeepLink').href = data.upi.upiUrl;
+            document.getElementById('btnSaveUpiQr').onclick = () => {
+              const a = document.createElement('a');
+              a.href = data.upi.upiQrDataUrl;
+              a.download = `upi-pay-${data.job.id}.png`;
+              a.click();
+            };
+            document.getElementById('btnCopyUpiId').onclick = async () => {
+              try {
+                await navigator.clipboard.writeText(data.upi.upiId);
+                document.getElementById('btnCopyUpiId').textContent = `Copied (${data.upi.upiId})`;
+              } catch {}
+            };
+          } else if (data.paymentMode === 'razorpay') {
+            document.getElementById('upiArea').style.display = 'none';
+            document.getElementById('rzpArea').style.display = 'block';
+            document.getElementById('btnPayRazorpay').onclick = () => launchRazorpayCheckout(data.job).catch((e) => alert(e.message));
+            launchRazorpayCheckout(data.job).catch((e) => alert(e.message));
+          }
+          const credBtn = document.getElementById('btnPayCredits');
+          if (loggedInAccount && Number(loggedInAccount.creditsInr) >= Number(data.job.amountInr)) {
+            credBtn.style.display = 'block';
+            credBtn.textContent = `Pay ₹${data.job.amountInr} with Credits (Bal: ₹${loggedInAccount.creditsInr})`;
+            credBtn.onclick = async () => {
+              const r = await fetch(`/api/jobs/${data.job.id}/pay-credits`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: loggedInAccount.username }),
+              });
+              const d = await r.json();
+              if (!r.ok) return alert(d.error || 'Credit payment failed');
+              loggedInAccount.creditsInr = d.remainingCredits;
+              document.getElementById('memberCreditsText').textContent = `Credits: ₹${d.remainingCredits}`;
+              payBox.style.display = 'none';
+            };
+          } else {
+            credBtn.style.display = 'none';
+          }
+        } else {
+          document.getElementById('statusBox').style.display = 'block';
+          document.getElementById('statusTitle').textContent = 'Sent to Print Counter!';
+          document.getElementById('statusDesc').textContent = `Job ID: ${activeJobId} • Verified & Queued`;
+        }
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = defaultLabel;
+      }
+    }
+
+    // Tab 1: Direct File Upload + Cropper + PDF Page Preview List
+    const fileInput = document.getElementById('fileInput');
+    const fileLabel = document.getElementById('fileLabel');
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files?.[0];
+      fileLabel.textContent = f ? `${f.name} (${(f.size / 1024).toFixed(1)} KB)` : 'Tap to select PDF, JPG, or PNG';
+      isPdfSelected = false;
+      selectedPdfTotalPages = 1;
+      document.getElementById('pdfPageBox').style.display = 'none';
+
+      if (f && f.type.startsWith('image/')) {
+        cropState.img = await loadImg(f);
+        cropState.rotation = 0;
+        cropState.rect = { x: 0, y: 0, w: 1, h: 1 };
+        document.getElementById('cropBox').style.display = 'block';
+        drawCropCanvas();
+      } else if (f && (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))) {
+        cropState.img = null;
+        document.getElementById('cropBox').style.display = 'none';
+        try {
+          const bytes = await f.arrayBuffer();
+          const pdfDoc = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+          selectedPdfTotalPages = pdfDoc.getPageCount();
+          isPdfSelected = true;
+
+          document.getElementById('pdfPageBox').style.display = 'block';
+          document.getElementById('pdfPageBadge').textContent = `${selectedPdfTotalPages} pages`;
+          const listEl = document.getElementById('pdfPageList');
+          listEl.innerHTML = '';
+
+          let pdfJsDoc = null;
+          try {
+            const pdfjsLib = await loadMobilePdfJs();
+            pdfJsDoc = await pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+          } catch {}
+
+          const maxList = Math.min(selectedPdfTotalPages, 20);
+          const isBw = document.getElementById('colorMode').value === 'bw';
+          for (let i = 1; i <= maxList; i++) {
+            const card = document.createElement('div');
+            card.style.cssText = 'background:#fff; border:1px solid #cbd5e1; border-radius:8px; padding:6px; display:flex; flex-direction:column; align-items:center; gap:4px;';
+            const thumbCanvas = document.createElement('canvas');
+            thumbCanvas.style.cssText = `width:100%; max-height:170px; object-fit:contain; border-radius:4px; background:#f1f5f9; filter:${isBw ? 'grayscale(100%) contrast(1.08)' : 'none'};`;
+            const caption = document.createElement('div');
+            caption.style.cssText = 'font-size:11px; font-weight:700; color:#334155;';
+            caption.textContent = `Page ${i}`;
+            card.appendChild(thumbCanvas);
+            card.appendChild(caption);
+            listEl.appendChild(card);
+
+            if (pdfJsDoc) {
+              try {
+                const pg = await pdfJsDoc.getPage(i);
+                const vp = pg.getViewport({ scale: 1.0 });
+                const s = Math.min(1.2, 260 / Math.max(vp.width, vp.height));
+                const svp = pg.getViewport({ scale: s });
+                thumbCanvas.width = Math.max(20, Math.round(svp.width));
+                thumbCanvas.height = Math.max(20, Math.round(svp.height));
+                await pg.render({ canvasContext: thumbCanvas.getContext('2d'), viewport: svp }).promise;
+              } catch {}
+            }
+          }
+          if (selectedPdfTotalPages > maxList) {
+            const more = document.createElement('div');
+            more.style.cssText = 'grid-column:1 / -1; text-align:center; font-size:11px; color:#64748b; padding:4px;';
+            more.textContent = `+ ${selectedPdfTotalPages - maxList} more pages (all ${selectedPdfTotalPages} pages included)`;
+            listEl.appendChild(more);
+          }
+        } catch {}
+      } else {
+        cropState.img = null;
+        document.getElementById('cropBox').style.display = 'none';
+      }
+      updatePricePreviews();
+    });
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files?.[0];
+      if (!file) return;
+
+      let uploadBlob = file;
+      let uploadName = file.name;
+      if (cropState.img && file.type.startsWith('image/')) {
+        uploadBlob = await exportCroppedBlob();
+        uploadName = file.name.replace(/\.[^.]+$/, '') + '-cropped.jpg';
+      }
+
+      await submitJobBlob(
+        uploadBlob,
+        uploadName,
+        {
+          colorMode: document.getElementById('colorMode').value,
+          duplex: document.getElementById('duplexToggle').checked,
+          copies: document.getElementById('copies').value,
+          paperSize: document.getElementById('paperSize').value,
+          orientation: document.getElementById('orientation').value,
+          pageRange: document.getElementById('pageRange').value || 'all',
+          pageMarginMm: document.getElementById('fMarginMm')?.value ?? '0',
+          toolType: 'document',
+          customerName: document.getElementById('customerName').value || 'Mobile Customer',
+        },
+        document.getElementById('submitBtn'),
+        'Send to Counter Printer'
+      );
+      fileInput.value = '';
+      cropState.img = null;
+      document.getElementById('cropBox').style.display = 'none';
+      fileLabel.textContent = 'Tap to select another file';
+    });
+
+    // Tab 2: Mobile ID Card A4 Maker (Step-by-step Front/Back Crop + Live B&W/Color Preview)
+    const mIdCrop = { img: null, side: 'front', rotation: 0, rect: { x: 0, y: 0, w: 1, h: 1 }, dragMode: null, sx: 0, sy: 0 };
+
+    function drawMobIdCropCanvas() {
+      const c = document.getElementById('mIdCropCanvas');
+      if (!mIdCrop.img) return;
+      const odd = mIdCrop.rotation % 180 !== 0;
+      const w = odd ? mIdCrop.img.height : mIdCrop.img.width;
+      const h = odd ? mIdCrop.img.width : mIdCrop.img.height;
+      const scale = Math.min(1, 400 / w);
+      c.width = Math.round(w * scale);
+      c.height = Math.round(h * scale);
+      const ctx = c.getContext('2d');
+      ctx.save();
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate((mIdCrop.rotation * Math.PI) / 180);
+      ctx.drawImage(mIdCrop.img, (-mIdCrop.img.width * scale) / 2, (-mIdCrop.img.height * scale) / 2, mIdCrop.img.width * scale, mIdCrop.img.height * scale);
+      ctx.restore();
+
+      const r = mIdCrop.rect;
+      const rx = r.x * c.width, ry = r.y * c.height, rw = r.w * c.width, rh = r.h * c.height;
+      ctx.fillStyle = 'rgba(15,23,42,0.45)';
+      ctx.fillRect(0, 0, c.width, ry);
+      ctx.fillRect(0, ry + rh, c.width, c.height - ry - rh);
+      ctx.fillRect(0, ry, rx, rh);
+      ctx.fillRect(rx + rw, ry, c.width - rx - rw, rh);
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(rx, ry, rw, rh);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g <= 2; g++) {
+        ctx.beginPath();
+        ctx.moveTo(rx + (rw * g) / 3, ry); ctx.lineTo(rx + (rw * g) / 3, ry + rh);
+        ctx.moveTo(rx, ry + (rh * g) / 3); ctx.lineTo(rx + rw, ry + (rh * g) / 3);
+        ctx.stroke();
+      }
+      [[rx, ry], [rx + rw, ry], [rx, ry + rh], [rx + rw, ry + rh]].forEach(([cx, cy]) => {
+        ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#0284c7'; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      });
+    }
+
+    const mIdCropCanvasEl = document.getElementById('mIdCropCanvas');
+    mIdCropCanvasEl.addEventListener('pointerdown', (e) => {
+      const b = mIdCropCanvasEl.getBoundingClientRect();
+      const px = e.clientX - b.left, py = e.clientY - b.top;
+      const nx = Math.max(0, Math.min(1, px / b.width)), ny = Math.max(0, Math.min(1, py / b.height));
+      const r = mIdCrop.rect;
+      const corners = [
+        { mode: 'nw', x: r.x * b.width, y: r.y * b.height },
+        { mode: 'ne', x: (r.x + r.w) * b.width, y: r.y * b.height },
+        { mode: 'sw', x: r.x * b.width, y: (r.y + r.h) * b.height },
+        { mode: 'se', x: (r.x + r.w) * b.width, y: (r.y + r.h) * b.height },
+      ];
+      const hit = corners.find((c) => Math.abs(px - c.x) <= 20 && Math.abs(py - c.y) <= 20);
+      mIdCrop.dragMode = hit ? hit.mode : 'new';
+      mIdCrop.sx = nx; mIdCrop.sy = ny;
+    });
+    mIdCropCanvasEl.addEventListener('pointermove', (e) => {
+      if (!mIdCrop.dragMode) return;
+      const b = mIdCropCanvasEl.getBoundingClientRect();
+      const cx = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width));
+      const cy = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+      const r = mIdCrop.rect, minS = 0.08;
+      if (mIdCrop.dragMode === 'new') {
+        mIdCrop.rect = { x: Math.min(mIdCrop.sx, cx), y: Math.min(mIdCrop.sy, cy), w: Math.max(minS, Math.abs(cx - mIdCrop.sx)), h: Math.max(minS, Math.abs(cy - mIdCrop.sy)) };
+      } else {
+        let x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
+        if (mIdCrop.dragMode.includes('w')) x1 = Math.min(cx, x2 - minS);
+        if (mIdCrop.dragMode.includes('e')) x2 = Math.max(cx, x1 + minS);
+        if (mIdCrop.dragMode.includes('n')) y1 = Math.min(cy, y2 - minS);
+        if (mIdCrop.dragMode.includes('s')) y2 = Math.max(cy, y1 + minS);
+        mIdCrop.rect = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      }
+      drawMobIdCropCanvas();
+    });
+    window.addEventListener('pointerup', () => { mIdCrop.dragMode = null; });
+    document.getElementById('btnRotateMobIdCrop').addEventListener('click', () => {
+      mIdCrop.rotation = (mIdCrop.rotation + 90) % 360;
+      mIdCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+      drawMobIdCropCanvas();
+    });
+    document.getElementById('btnCancelMobIdCrop').addEventListener('click', () => {
+      document.getElementById('mIdCropModal').style.display = 'none';
+    });
+    document.getElementById('btnApplyMobIdCrop').addEventListener('click', () => {
+      const odd = mIdCrop.rotation % 180 !== 0;
+      const w = odd ? mIdCrop.img.height : mIdCrop.img.width;
+      const h = odd ? mIdCrop.img.width : mIdCrop.img.height;
+      const full = document.createElement('canvas');
+      full.width = w; full.height = h;
+      const fctx = full.getContext('2d');
+      fctx.translate(w / 2, h / 2); fctx.rotate((mIdCrop.rotation * Math.PI) / 180);
+      fctx.drawImage(mIdCrop.img, -mIdCrop.img.width / 2, -mIdCrop.img.height / 2);
+
+      const r = mIdCrop.rect;
+      const sx = Math.round(r.x * w), sy = Math.round(r.y * h);
+      const sw = Math.max(10, Math.round(r.w * w)), sh = Math.max(10, Math.round(r.h * h));
+      const out = document.createElement('canvas');
+      out.width = sw; out.height = sh;
+      out.getContext('2d').drawImage(full, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const cropped = new Image();
+      cropped.onload = () => {
+        if (mIdCrop.side === 'front') mIdFrontImg = cropped;
+        else mIdBackImg = cropped;
+        renderMobileId();
+        document.getElementById('mIdCropModal').style.display = 'none';
+      };
+      cropped.src = out.toDataURL('image/png');
+    });
+
+    function renderMobileId() {
+      const canvas = document.getElementById('mIdCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const enhance = document.getElementById('mIdEnhance').checked;
+      const border = document.getElementById('mIdBorder').checked;
+      const isBw = document.getElementById('mIdColor').value === 'bw';
+      const layout = document.getElementById('mIdLayout')?.value || 'stacked';
+      const fScale = Math.max(0.8, Math.min(1.75, (Number(document.getElementById('mIdFrontScale')?.value) || 125) / 100));
+      const bScale = Math.max(0.8, Math.min(1.75, (Number(document.getElementById('mIdBackScale')?.value) || 125) / 100));
+      const baseW = 506, baseH = 319;
+      let fw = Math.round(baseW * fScale), fh = Math.round(baseH * fScale);
+      let bw = Math.round(baseW * bScale), bh = Math.round(baseH * bScale);
+
+      const draw = (img, x, y, w, h, label) => {
+        if (img) {
+          ctx.save();
+          const filters = [];
+          if (isBw) filters.push('grayscale(100%)');
+          if (enhance) filters.push('contrast(1.12)', 'brightness(1.06)', 'saturate(1.05)');
+          if (filters.length) ctx.filter = filters.join(' ');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y, w, h);
+          const ratio = Math.min(w / img.width, h / img.height);
+          const dw = img.width * ratio, dh = img.height * ratio;
+          ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '600 22px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(label, x + w / 2, y + h / 2);
+        }
+        if (border) {
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, y, w, h);
+        }
+      };
+
+      if (layout === 'side') {
+        const gap = 36;
+        const maxCombined = canvas.width - 80 - gap;
+        if (fw + bw > maxCombined) {
+          const shrink = maxCombined / (fw + bw);
+          fw = Math.round(fw * shrink); fh = Math.round(fh * shrink);
+          bw = Math.round(bw * shrink); bh = Math.round(bh * shrink);
+        }
+        const startX = Math.round((canvas.width - (fw + bw + gap)) / 2);
+        draw(mIdFrontImg, startX, 180, fw, fh, `Front (${Math.round(fScale * 100)}%)`);
+        draw(mIdBackImg, startX + fw + gap, 180, bw, bh, `Back (${Math.round(bScale * 100)}%)`);
+      } else {
+        const maxH = canvas.height - 260;
+        if (fh + bh > maxH) {
+          const shrink = maxH / (fh + bh);
+          fw = Math.round(fw * shrink); fh = Math.round(fh * shrink);
+          bw = Math.round(bw * shrink); bh = Math.round(bh * shrink);
+        }
+        const fy = 120;
+        const by = fy + fh + 70;
+        draw(mIdFrontImg, Math.round((canvas.width - fw) / 2), fy, fw, fh, `Front (${Math.round(fScale * 100)}%)`);
+        draw(mIdBackImg, Math.round((canvas.width - bw) / 2), by, bw, bh, `Back (${Math.round(bScale * 100)}%)`);
+      }
+    }
+
+    document.getElementById('mIdFrontScale')?.addEventListener('input', (e) => {
+      document.getElementById('mIdFrontScaleVal').textContent = `${e.target.value}%`;
+      if (document.getElementById('mIdSyncScale')?.checked) {
+        document.getElementById('mIdBackScale').value = e.target.value;
+        document.getElementById('mIdBackScaleVal').textContent = `${e.target.value}%`;
+      }
+      renderMobileId();
+    });
+    document.getElementById('mIdBackScale')?.addEventListener('input', (e) => {
+      document.getElementById('mIdBackScaleVal').textContent = `${e.target.value}%`;
+      renderMobileId();
+    });
+    document.querySelectorAll('.mob-id-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mob-id-preset').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const val = btn.dataset.scale;
+        document.getElementById('mIdFrontScale').value = val;
+        document.getElementById('mIdBackScale').value = val;
+        document.getElementById('mIdFrontScaleVal').textContent = `${val}%`;
+        document.getElementById('mIdBackScaleVal').textContent = `${val}%`;
+        renderMobileId();
+      });
+    });
+
+    document.getElementById('mIdFront').addEventListener('change', async (e) => {
+      if (e.target.files?.[0]) {
+        mIdCrop.img = await loadImg(e.target.files[0]);
+        mIdCrop.side = 'front'; mIdCrop.rotation = 0; mIdCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+        document.getElementById('mIdCropTitle').textContent = 'Crop ID Card Front Side';
+        drawMobIdCropCanvas();
+        document.getElementById('mIdCropModal').style.display = 'flex';
+      }
+    });
+    document.getElementById('mIdBack').addEventListener('change', async (e) => {
+      if (e.target.files?.[0]) {
+        mIdCrop.img = await loadImg(e.target.files[0]);
+        mIdCrop.side = 'back'; mIdCrop.rotation = 0; mIdCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+        document.getElementById('mIdCropTitle').textContent = 'Crop ID Card Back Side';
+        drawMobIdCropCanvas();
+        document.getElementById('mIdCropModal').style.display = 'flex';
+      }
+    });
+    document.getElementById('mIdEnhance').addEventListener('change', renderMobileId);
+    document.getElementById('mIdBorder').addEventListener('change', renderMobileId);
+    document.getElementById('mIdColor').addEventListener('change', renderMobileId);
+    document.getElementById('mIdLayout').addEventListener('change', renderMobileId);
+    document.getElementById('btnSendMobileId').addEventListener('click', () => {
+      document.getElementById('mIdCanvas').toBlob((blob) => {
+        if (!blob) return;
+        submitJobBlob(
+          blob,
+          'mobile-id-card-a4.png',
+          {
+            colorMode: document.getElementById('mIdColor').value,
+            copies: document.getElementById('mIdCopies').value,
+            paperSize: 'A4',
+            toolType: 'idcard',
+          },
+          document.getElementById('btnSendMobileId'),
+          'Send ID Card A4 to Print'
+        );
+      }, 'image/png');
+    });
+
+    // Tab 3: Mobile Passport Photo Sheet
+    function renderMobilePass() {
+      const canvas = document.getElementById('mPassCanvas');
+      const sheet = document.getElementById('mPassSheet').value;
+      const count = parseInt(document.getElementById('mPassCount').value, 10);
+      canvas.width = sheet === 'A4' ? 1240 : 1200;
+      canvas.height = sheet === 'A4' ? 1754 : 1800;
+
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const photoW = sheet === 'A4' ? 248 : 310;
+      const photoH = Math.round((photoW * 4.5) / 3.5);
+      const cols = sheet === 'A4' ? 4 : 3;
+      const gap = 26;
+      const startX = (canvas.width - (cols * photoW + (cols - 1) * gap)) / 2;
+      const startY = 80;
+
+      for (let i = 0; i < count; i++) {
+        const col = i % cols, row = Math.floor(i / cols);
+        const x = startX + col * (photoW + gap);
+        const y = startY + row * (photoH + gap);
+        if (mPassImg) {
+          const targetRatio = photoW / photoH, srcRatio = mPassImg.width / mPassImg.height;
+          let sx = 0, sy = 0, sw = mPassImg.width, sh = mPassImg.height;
+          if (srcRatio > targetRatio) { sw = mPassImg.height * targetRatio; sx = (mPassImg.width - sw) / 2; }
+          else { sh = mPassImg.width / targetRatio; sy = (mPassImg.height - sh) / 2; }
+          const isPassBw = document.getElementById('mPassColor').value === 'bw';
+          if (isPassBw) { ctx.save(); ctx.filter = 'grayscale(100%)'; }
+          ctx.drawImage(mPassImg, sx, sy, sw, sh, x, y, photoW, photoH);
+          if (isPassBw) ctx.restore();
+        } else {
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(x, y, photoW, photoH);
+        }
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, photoW, photoH);
+      }
+    }
+
+    document.getElementById('mPassInput').addEventListener('change', async (e) => {
+      if (e.target.files?.[0]) { mPassImg = await loadImg(e.target.files[0]); renderMobilePass(); }
+    });
+    document.getElementById('mPassSheet').addEventListener('change', renderMobilePass);
+    document.getElementById('mPassCount').addEventListener('change', renderMobilePass);
+    document.getElementById('mPassColor').addEventListener('change', renderMobilePass);
+    document.getElementById('btnSendMobilePass').addEventListener('click', () => {
+      const sheet = document.getElementById('mPassSheet').value;
+      const count = parseInt(document.getElementById('mPassCount').value, 10);
+      document.getElementById('mPassCanvas').toBlob((blob) => {
+        if (!blob) return;
+        submitJobBlob(
+          blob,
+          `mobile-passport-${sheet}.png`,
+          {
+            colorMode: document.getElementById('mPassColor').value,
+            copies: document.getElementById('mPassCopies').value,
+            paperSize: sheet,
+            toolType: 'passport',
+            passportCount: count,
+          },
+          document.getElementById('btnSendMobilePass'),
+          'Send Passport Sheet to Print'
+        );
+      }, 'image/png');
+    });
+
+    // Tab 4: Mobile Image to PDF
+    document.getElementById('mPdfQuality').addEventListener('input', (e) => {
+      document.getElementById('mQualityVal').textContent = `${e.target.value}%`;
+    });
+    document.getElementById('btnSendMobilePdf').addEventListener('click', async () => {
+      const files = Array.from(document.getElementById('mPdfImages').files || []);
+      if (!files.length) return alert('Please select at least one image.');
+      const { PDFDocument } = window.PDFLib;
+      const pdfDoc = await PDFDocument.create();
+      const quality = parseInt(document.getElementById('mPdfQuality').value, 10) / 100;
+
+      for (const file of files) {
+        const img = await loadImg(file);
+        const c = document.createElement('canvas');
+        const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const jpgBytes = await fetch(c.toDataURL('image/jpeg', quality)).then((r) => r.arrayBuffer());
+        const embedded = await pdfDoc.embedJpg(jpgBytes);
+        const page = pdfDoc.addPage([595.28, 841.89]);
+        const mMm = Math.max(0, Math.min(20, parseFloat(document.getElementById('mPdfMarginMm')?.value || '0')));
+        const marginPt = (mMm / 25.4) * 72;
+        const availW = 595.28 - marginPt * 2;
+        const availH = 841.89 - marginPt * 2;
+        const ratio = Math.min(availW / embedded.width, availH / embedded.height);
+        const dw = embedded.width * ratio, dh = embedded.height * ratio;
+        page.drawImage(embedded, { x: (595.28 - dw) / 2, y: (841.89 - dh) / 2, width: dw, height: dh });
+      }
+
+      const pdfBytes = await pdfDoc.save();
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      await submitJobBlob(
+        blob,
+        `mobile-merged-${Date.now()}.pdf`,
+        {
+          colorMode: document.getElementById('mPdfColor').value,
+          copies: document.getElementById('mPdfCopies').value,
+          paperSize: document.getElementById('mPdfPaper').value,
+          pageMarginMm: document.getElementById('mPdfMarginMm')?.value || '0',
+          toolType: 'document',
+        },
+        document.getElementById('btnSendMobilePdf'),
+        'Create PDF & Send to Print'
+      );
+    });
+
+    // Invoice Modal & Post-Print Notification
+    function showInvoiceModal(job) {
+      document.getElementById('invShopName').textContent = shopCfg.shopName || 'StudyKart';
+      document.getElementById('invDate').textContent = new Date().toLocaleString();
+      document.getElementById('invDocName').textContent = job.originalName || 'Document';
+      document.getElementById('invDetails').textContent = `${job.pageCount || 1}p × ${job.copies || 1} • ${job.colorMode === 'color' ? 'Color' : 'B&W'} • ${job.paperSize}`;
+      const rate = job.toolType === 'idcard' ? shopCfg.rateSpecialSheet : job.colorMode === 'color' ? shopCfg.rateColorPerPage : shopCfg.rateBwPerPage;
+      document.getElementById('invUnit').textContent = `₹${rate}`;
+      document.getElementById('invTotal').textContent = `₹${job.amountInr || 0} (${job.paymentStatus === 'paid' ? 'Paid' : 'Counter'})`;
+      document.getElementById('invoiceModal').style.display = 'flex';
+    }
+
+    document.getElementById('btnOpenInvoice').addEventListener('click', () => {
+      if (activeJobData) showInvoiceModal(activeJobData);
+    });
+    document.getElementById('btnCloseInvoice').addEventListener('click', () => {
+      document.getElementById('invoiceModal').style.display = 'none';
+    });
+    document.getElementById('btnDownloadInvoicePng').addEventListener('click', () => {
+      if (!activeJobData) return;
+      const c = document.createElement('canvas');
+      c.width = 640; c.height = 520;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, c.width, 110);
+      ctx.fillStyle = '#fff'; ctx.font = '800 32px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(shopCfg.shopName || 'StudyKart', 320, 56);
+      ctx.font = '600 16px system-ui, sans-serif'; ctx.fillStyle = '#93c5fd';
+      ctx.fillText('OFFICIAL PRINT INVOICE', 320, 88);
+
+      ctx.textAlign = 'left'; ctx.fillStyle = '#334155'; ctx.font = '600 20px system-ui, sans-serif';
+      ctx.fillText(`Document: ${activeJobData.originalName}`, 40, 175);
+      ctx.fillText(`Pages & Copies: ${activeJobData.pageCount || 1} page(s) × ${activeJobData.copies || 1} copy`, 40, 220);
+      ctx.fillText(`Mode & Size: ${activeJobData.colorMode === 'color' ? 'Color' : 'B&W'} • ${activeJobData.paperSize}`, 40, 265);
+      ctx.fillText(`Job ID: ${activeJobData.id}`, 40, 310);
+
+      ctx.strokeStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(40, 345); ctx.lineTo(600, 345); ctx.stroke();
+      ctx.fillStyle = '#16a34a'; ctx.font = '800 30px system-ui, sans-serif';
+      ctx.fillText(`Total Paid: ₹${activeJobData.amountInr || 0}`, 40, 405);
+      ctx.fillStyle = '#64748b'; ctx.font = '500 15px system-ui, sans-serif';
+      ctx.fillText(`Generated: ${new Date().toLocaleString()}`, 40, 460);
+
+      const link = document.createElement('a');
+      link.download = `invoice-${activeJobData.id}.png`;
+      link.href = c.toDataURL('image/png');
+      link.click();
+    });
+
+    // SSE Live Status (scoped to this shop QR token)
+    const sse = new EventSource('/api/events?portalToken=' + encodeURIComponent(token));
+    sse.addEventListener('job_updated', (e) => {
+      const job = JSON.parse(e.data);
+      if (job.id !== activeJobId) return;
+      activeJobData = job;
+      if (job.paymentStatus === 'paid') {
+        document.getElementById('paymentBox').style.display = 'none';
+      }
+      document.getElementById('statusBox').style.display = 'block';
+      const title = document.getElementById('statusTitle');
+      const desc = document.getElementById('statusDesc');
+      if (job.status === 'printing') {
+        title.textContent = 'Printing Now...';
+        desc.textContent = 'Your document is currently printing at the counter.';
+      } else if (job.status === 'printed') {
+        title.textContent = 'Printed & Auto-Deleted!';
+        desc.textContent = 'Your file has been printed and purged from the shop computer.';
+        document.getElementById('btnOpenInvoice').style.display = 'none';
+      } else if (job.status === 'error') {
+        title.textContent = 'Print Error at Counter';
+        desc.textContent = job.errorMessage || 'Please check with the shopkeeper.';
+      } else if (job.status === 'rejected') {
+        title.textContent = 'Job Rejected & Purged';
+        desc.textContent = 'Please check with the shopkeeper.';
+      }
+    });
+
+    sse.addEventListener('mobile_features_updated', (e) => {
+      const payload = JSON.parse(e.data || '{}');
+      if (!payload.token || payload.token === token) {
+        applyMobileFeatureFlags(payload.mobileFeatures || {});
+      }
+    });
+
+    sse.addEventListener('config_updated', (e) => {
+      try {
+        const cfg = JSON.parse(e.data || '{}');
+        shopCfg = { ...shopCfg, ...cfg };
+        if (cfg.theme) applyMobileTheme(cfg.theme);
+      } catch {}
+    });
+
+    // --- Tab 5: Smart Document Enhancer (100% Client-Side Magic B&W Adaptive Thresholding) ---
+    const enhState = {
+      img: null,
+      mode: 'magic_bw',
+      strength: 75,
+      splitPos: 0.5,
+      dragging: false,
+      enhancedCanvas: document.createElement('canvas'),
+      originalCanvas: document.createElement('canvas'),
+    };
+
+    function processEnhancedCanvas() {
+      if (!enhState.img) return;
+      const maxDim = 1400;
+      const scale = Math.min(1, maxDim / Math.max(enhState.img.width, enhState.img.height));
+      const w = Math.max(10, Math.round(enhState.img.width * scale));
+      const h = Math.max(10, Math.round(enhState.img.height * scale));
+      enhState.originalCanvas.width = w;
+      enhState.originalCanvas.height = h;
+      enhState.enhancedCanvas.width = w;
+      enhState.enhancedCanvas.height = h;
+
+      const oCtx = enhState.originalCanvas.getContext('2d');
+      oCtx.drawImage(enhState.img, 0, 0, w, h);
+
+      const eCtx = enhState.enhancedCanvas.getContext('2d');
+      eCtx.drawImage(enhState.originalCanvas, 0, 0);
+
+      if (enhState.mode === 'original') {
+        drawEnhSplitView();
+        return;
+      }
+
+      const imgData = eCtx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      const strength = enhState.strength / 100;
+
+      if (enhState.mode === 'magic_bw') {
+        // Compute grayscale & integral image for fast local adaptive thresholding (strips grey paper shadows)
+        const gray = new Float32Array(w * h);
+        const integral = new Float64Array((w + 1) * (h + 1));
+        for (let y = 0; y < h; y++) {
+          let rowSum = 0;
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+            gray[y * w + x] = lum;
+            rowSum += lum;
+            integral[(y + 1) * (w + 1) + (x + 1)] = integral[y * (w + 1) + (x + 1)] + rowSum;
+          }
+        }
+        const radius = Math.max(8, Math.round(Math.min(w, h) * 0.035));
+        const thresholdBias = 6 + strength * 18;
+        for (let y = 0; y < h; y++) {
+          const y1 = Math.max(0, y - radius);
+          const y2 = Math.min(h - 1, y + radius);
+          for (let x = 0; x < w; x++) {
+            const x1 = Math.max(0, x - radius);
+            const x2 = Math.min(w - 1, x + radius);
+            const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+            const sum =
+              integral[(y2 + 1) * (w + 1) + (x2 + 1)] -
+              integral[y1 * (w + 1) + (x2 + 1)] -
+              integral[(y2 + 1) * (w + 1) + x1] +
+              integral[y1 * (w + 1) + x1];
+            const localMean = sum / count;
+            const val = gray[y * w + x];
+            let out;
+            if (val > localMean - thresholdBias * 0.65) {
+              // Lift background shadow cleanly to pure white #FFFFFF
+              out = 255;
+            } else {
+              // Darken ink smoothly according to strength
+              const diff = localMean - val;
+              const ink = Math.max(0, 255 - diff * (2.5 + strength * 6));
+              out = Math.round(ink);
+            }
+            const idx = (y * w + x) * 4;
+            data[idx] = data[idx + 1] = data[idx + 2] = out;
+          }
+        }
+      } else if (enhState.mode === 'sharp_text') {
+        const gain = 1.2 + strength * 1.3;
+        for (let i = 0; i < data.length; i += 4) {
+          for (let c = 0; c < 3; c++) {
+            const v = (data[i + c] - 128) * gain + 128 + strength * 14;
+            data[i + c] = Math.max(0, Math.min(255, Math.round(v)));
+          }
+        }
+      }
+      eCtx.putImageData(imgData, 0, 0);
+      drawEnhSplitView();
+    }
+
+    function drawEnhSplitView() {
+      const c = document.getElementById('enhPreviewCanvas');
+      const w = enhState.originalCanvas.width;
+      const h = enhState.originalCanvas.height;
+      const dispW = Math.min(440, w);
+      const dispH = Math.round((dispW * h) / w);
+      c.width = dispW;
+      c.height = dispH;
+      const ctx = c.getContext('2d');
+      const splitX = Math.round(enhState.splitPos * dispW);
+
+      // Left = Before (Original), Right = After (Enhanced)
+      ctx.drawImage(enhState.enhancedCanvas, 0, 0, dispW, dispH);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, dispH);
+      ctx.clip();
+      ctx.drawImage(enhState.originalCanvas, 0, 0, dispW, dispH);
+      ctx.restore();
+
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(splitX, 0);
+      ctx.lineTo(splitX, dispH);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(splitX, dispH / 2, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('<>', splitX, dispH / 2 + 4);
+    }
+
+    function updateEnhPrice() {
+      const copies = Math.max(1, parseInt(document.getElementById('enhCopies').value, 10) || 1);
+      const rate = document.getElementById('enhColorMode').value === 'color' ? shopCfg.rateColorPerPage : shopCfg.rateBwPerPage;
+      document.getElementById('enhPriceBar').style.display =
+        shopCfg.paymentMode === 'razorpay' || shopCfg.paymentMode === 'upi' ? 'flex' : 'none';
+      document.getElementById('enhPriceVal').textContent = `₹${(rate * copies).toFixed(0)}`;
+    }
+
+    document.getElementById('enhFileInput').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      enhState.img = await loadImg(f);
+      document.getElementById('enhPreviewBox').style.display = 'block';
+      processEnhancedCanvas();
+      updateEnhPrice();
+    });
+
+    document.querySelectorAll('#enhFilterPills .pill-choice').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#enhFilterPills .pill-choice').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        enhState.mode = btn.dataset.enhMode;
+        if (enhState.mode === 'magic_bw') document.getElementById('enhColorMode').value = 'bw';
+        processEnhancedCanvas();
+        updateEnhPrice();
+      });
+    });
+
+    document.getElementById('enhStrengthSlider').addEventListener('input', (e) => {
+      enhState.strength = Number(e.target.value);
+      document.getElementById('enhStrengthVal').textContent = `${enhState.strength}%`;
+      processEnhancedCanvas();
+    });
+
+    ['enhCopies', 'enhColorMode'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', updateEnhPrice);
+    });
+
+    const enhCanvasEl = document.getElementById('enhPreviewCanvas');
+    function updateSplitFromPointer(ev) {
+      const rect = enhCanvasEl.getBoundingClientRect();
+      enhState.splitPos = Math.max(0.05, Math.min(0.95, (ev.clientX - rect.left) / rect.width));
+      drawEnhSplitView();
+    }
+    enhCanvasEl.addEventListener('pointerdown', (e) => {
+      enhState.dragging = true;
+      updateSplitFromPointer(e);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (enhState.dragging) updateSplitFromPointer(e);
+    });
+    window.addEventListener('pointerup', () => {
+      enhState.dragging = false;
+    });
+
+    document.getElementById('btnEnhSendToCrop').addEventListener('click', () => {
+      if (!enhState.img) return;
+      const dataUrl = enhState.enhancedCanvas.toDataURL('image/jpeg', 0.92);
+      const img = new Image();
+      img.onload = () => {
+        cropState.img = img;
+        cropState.rotation = 0;
+        cropState.rect = { x: 0, y: 0, w: 1, h: 1 };
+        document.getElementById('cropBox').style.display = 'block';
+        document.getElementById('colorMode').value = document.getElementById('enhColorMode').value;
+        document.querySelector('#mobileTabsNav .tab-btn[data-tab="file"]')?.click();
+        drawCropCanvas();
+      };
+      img.src = dataUrl;
+    });
+
+    document.getElementById('btnEnhApplyContinue').addEventListener('click', async () => {
+      if (!enhState.img) return alert('Please upload or capture a document photo first.');
+      const blob = await new Promise((r) => enhState.enhancedCanvas.toBlob(r, 'image/jpeg', 0.92));
+      await submitJobBlob(
+        blob,
+        `enhanced-${enhState.mode}-${Date.now()}.jpg`,
+        {
+          colorMode: document.getElementById('enhColorMode').value,
+          copies: document.getElementById('enhCopies').value,
+          paperSize: 'A4',
+          toolType: 'enhancer',
+        },
+        document.getElementById('btnEnhApplyContinue'),
+        'Apply & Continue'
+      );
+    });
+
+    // --- Tab 6: Multi-Page Notes Saver / N-up PDF Imposition (100% Client-Side pdf-lib + PDF.js Live Preview) ---
+    let pdfjsLibPromise = null;
+    async function loadMobilePdfJs() {
+      if (!pdfjsLibPromise) {
+        pdfjsLibPromise = import('/assets/pdfjs/pdf.min.mjs').then((lib) => {
+          lib.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
+          return lib;
+        });
+      }
+      return pdfjsLibPromise;
+    }
+
+    const nupState = {
+      pdfBytes: null,
+      totalPages: 0,
+      factor: 4,
+      pdfDocJs: null,
+      thumbCache: new Map(),
+      previewPageIdx: 0,
+      renderToken: 0,
+    };
+
+    function getNupSelectedPageIndices() {
+      const total = Math.max(0, nupState.totalPages);
+      if (!total) return [];
+      const range = String(document.getElementById('nupPageRange').value || 'all').trim().toLowerCase();
+      if (!range || range === 'all') {
+        return Array.from({ length: total }, (_, i) => i);
+      }
+      const selected = new Set();
+      for (const part of range.split(',')) {
+        const m = part.trim().match(/^(\d+)(?:-(\d+))?$/);
+        if (m) {
+          const a = parseInt(m[1], 10);
+          const b = m[2] ? parseInt(m[2], 10) : a;
+          for (let p = Math.min(a, b); p <= Math.max(a, b); p++) {
+            if (p >= 1 && p <= total) selected.add(p - 1);
+          }
+        }
+      }
+      return selected.size ? Array.from(selected).sort((a, b) => a - b) : Array.from({ length: total }, (_, i) => i);
+    }
+
+    async function renderPdfPageThumb(pageNumber) {
+      if (nupState.thumbCache.has(pageNumber)) {
+        return nupState.thumbCache.get(pageNumber);
+      }
+      if (!nupState.pdfDocJs) return null;
+      const page = await nupState.pdfDocJs.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1.0 });
+      const scale = Math.min(1.5, 420 / Math.max(viewport.width, viewport.height));
+      const scaledVp = page.getViewport({ scale });
+      const off = document.createElement('canvas');
+      off.width = Math.max(20, Math.round(scaledVp.width));
+      off.height = Math.max(20, Math.round(scaledVp.height));
+      await page.render({ canvasContext: off.getContext('2d'), viewport: scaledVp }).promise;
+      nupState.thumbCache.set(pageNumber, off);
+      return off;
+    }
+
+    async function drawNupGridPreviewAndCost() {
+      const myToken = ++nupState.renderToken;
+      const c = document.getElementById('nupGridPreviewCanvas');
+      const orient = document.getElementById('nupOrientSelect').value;
+      c.width = orient === 'landscape' ? 480 : 360;
+      c.height = orient === 'landscape' ? 340 : 480;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const cols = nupState.factor === 4 ? 2 : nupState.factor === 2 && orient === 'landscape' ? 2 : 1;
+      const rows = nupState.factor === 4 ? 2 : nupState.factor === 2 && orient === 'portrait' ? 2 : 1;
+      const pad = 16;
+      const cellW = (c.width - pad * (cols + 1)) / cols;
+      const cellH = (c.height - pad * (rows + 1)) / rows;
+
+      const selectedIndices = getNupSelectedPageIndices();
+      const totalSheets = selectedIndices.length ? Math.ceil(selectedIndices.length / nupState.factor) : 1;
+      if (nupState.previewPageIdx >= totalSheets) nupState.previewPageIdx = Math.max(0, totalSheets - 1);
+      const sliceStart = nupState.previewPageIdx * nupState.factor;
+      const activeSlice = selectedIndices.slice(sliceStart, sliceStart + nupState.factor);
+
+      const pagerRow = document.getElementById('nupPagerRow');
+      const indicator = document.getElementById('nupSheetIndicator');
+      if (nupState.totalPages > 0) {
+        pagerRow.style.display = 'flex';
+        indicator.textContent = `A4 Page ${nupState.previewPageIdx + 1} / ${totalSheets}`;
+      } else {
+        pagerRow.style.display = 'none';
+      }
+
+      const selectedCount = Math.max(1, selectedIndices.length || 1);
+      const nUpPages = Math.ceil(selectedCount / nupState.factor);
+      const isDuplex = document.getElementById('nupDuplexToggle').checked;
+      const billableSheets = isDuplex ? Math.ceil(nUpPages / 2) : nUpPages;
+      const copies = Math.max(1, parseInt(document.getElementById('nupCopies').value, 10) || 1);
+      const isColor = document.getElementById('nupColorMode').value === 'color';
+      const unitRate = isColor ? shopCfg.rateColorPerPage : isDuplex ? (shopCfg.rateDuplexPerPage ?? shopCfg.rateBwPerPage) : shopCfg.rateBwPerPage;
+      const totalCost = Math.round(billableSheets * unitRate * copies * 100) / 100;
+
+      const singleSidedCost = Math.round(selectedCount * (isColor ? shopCfg.rateColorPerPage : shopCfg.rateBwPerPage) * copies * 100) / 100;
+      const pctSaved = singleSidedCost > 0 ? Math.max(0, Math.round((1 - billableSheets / selectedCount) * 100)) : 0;
+
+      document.getElementById('nupSummaryMeta').textContent = nupState.totalPages
+        ? `${selectedCount} PDF pages -> ${nUpPages} A4 page(s) -> ${billableSheets} sheet(s) (${isDuplex ? 'Duplex' : 'Single'})`
+        : 'Select a PDF to see your live sheet preview & savings.';
+
+      const badge = document.getElementById('nupSavingsBadge');
+      if (nupState.totalPages && pctSaved > 0) {
+        badge.style.display = 'block';
+        badge.textContent = `Saves ${pctSaved}% Paper — ₹${totalCost} instead of ₹${singleSidedCost}`;
+      } else {
+        badge.style.display = 'none';
+      }
+      document.getElementById('btnQueueNupPrint').textContent = `Queue Print (₹${totalCost})`;
+
+      // Draw grid cells first (with loading/placeholder state), then paint rendered PDF thumbnails inside each cell
+      for (let slotIdx = 0; slotIdx < cols * rows; slotIdx++) {
+        const r = Math.floor(slotIdx / cols);
+        const col = slotIdx % cols;
+        const x = pad + col * (cellW + pad);
+        const y = pad + r * (cellH + pad);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x, y, cellW, cellH);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, cellW, cellH);
+
+        const pdfZeroIdx = activeSlice[slotIdx];
+        const label = pdfZeroIdx !== undefined ? `Rendering Pg ${pdfZeroIdx + 1}...` : `Pg ${slotIdx + 1}`;
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 13px sans-serif';
+        ctx.textAlign = 'center';
+        if (pdfZeroIdx !== undefined || !nupState.totalPages) {
+          ctx.fillText(label, x + cellW / 2, y + cellH / 2 + 4);
+        }
+      }
+
+      if (!nupState.pdfDocJs || !activeSlice.length) return;
+
+      for (let slotIdx = 0; slotIdx < activeSlice.length; slotIdx++) {
+        const pageNum = activeSlice[slotIdx] + 1;
+        let thumb = null;
+        try {
+          thumb = await renderPdfPageThumb(pageNum);
+        } catch {}
+        if (myToken !== nupState.renderToken) return;
+        if (!thumb) continue;
+
+        const r = Math.floor(slotIdx / cols);
+        const col = slotIdx % cols;
+        const x = pad + col * (cellW + pad);
+        const y = pad + r * (cellH + pad);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x, y, cellW, cellH);
+
+        const innerPad = 4;
+        const availW = cellW - innerPad * 2;
+        const availH = cellH - innerPad * 2;
+        const s = Math.min(availW / thumb.width, availH / thumb.height);
+        const drawW = thumb.width * s;
+        const drawH = thumb.height * s;
+        const drawX = x + (cellW - drawW) / 2;
+        const drawY = y + (cellH - drawH) / 2;
+
+        ctx.save();
+        if (!isColor) ctx.filter = 'grayscale(100%) contrast(1.08)';
+        ctx.drawImage(thumb, drawX, drawY, drawW, drawH);
+        ctx.restore();
+
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, cellW, cellH);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(x + 4, y + 4, 34, 18);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`P${pageNum}`, x + 21, y + 16);
+      }
+    }
+
+    document.getElementById('btnNupPrevSheet').addEventListener('click', () => {
+      if (nupState.previewPageIdx > 0) {
+        nupState.previewPageIdx--;
+        drawNupGridPreviewAndCost();
+      }
+    });
+
+    document.getElementById('btnNupNextSheet').addEventListener('click', () => {
+      const selectedIndices = getNupSelectedPageIndices();
+      const totalSheets = Math.max(1, Math.ceil(selectedIndices.length / nupState.factor));
+      if (nupState.previewPageIdx < totalSheets - 1) {
+        nupState.previewPageIdx++;
+        drawNupGridPreviewAndCost();
+      }
+    });
+
+    document.getElementById('nupPdfInput').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const bytes = await f.arrayBuffer();
+      const doc = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+      nupState.pdfBytes = bytes;
+      nupState.totalPages = doc.getPageCount();
+      nupState.thumbCache.clear();
+      nupState.previewPageIdx = 0;
+      nupState.pdfDocJs = null;
+
+      try {
+        const pdfjsLib = await loadMobilePdfJs();
+        nupState.pdfDocJs = await pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+      } catch {}
+      drawNupGridPreviewAndCost();
+    });
+
+    document.querySelectorAll('#nupFactorPills .pill-choice').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#nupFactorPills .pill-choice').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        nupState.factor = parseInt(btn.dataset.nup, 10) || 4;
+        drawNupGridPreviewAndCost();
+      });
+    });
+
+    ['nupOrientSelect', 'nupColorMode', 'nupPageRange', 'nupCopies', 'nupDuplexToggle'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', drawNupGridPreviewAndCost);
+      document.getElementById(id).addEventListener('input', drawNupGridPreviewAndCost);
+    });
+
+    document.getElementById('btnQueueNupPrint').addEventListener('click', async () => {
+      if (!nupState.pdfBytes) return alert('Please select a PDF file first.');
+      const { PDFDocument } = window.PDFLib;
+      const srcDoc = await PDFDocument.load(nupState.pdfBytes, { ignoreEncryption: true });
+      const indices = getNupSelectedPageIndices();
+      const outDoc = await PDFDocument.create();
+      const orient = document.getElementById('nupOrientSelect').value;
+      const pageW = orient === 'landscape' ? 841.89 : 595.28;
+      const pageH = orient === 'landscape' ? 595.28 : 841.89;
+      const factor = nupState.factor;
+      const cols = factor === 4 ? 2 : factor === 2 && orient === 'landscape' ? 2 : 1;
+      const rows = factor === 4 ? 2 : factor === 2 && orient === 'portrait' ? 2 : 1;
+      const margin = 16;
+      const cellW = (pageW - margin * (cols + 1)) / cols;
+      const cellH = (pageH - margin * (rows + 1)) / rows;
+
+      for (let i = 0; i < indices.length; i += factor) {
+        const outPage = outDoc.addPage([pageW, pageH]);
+        const slice = indices.slice(i, i + factor);
+        const embeddedPages = await outDoc.embedPdf(srcDoc, slice);
+        embeddedPages.forEach((emb, slotIdx) => {
+          const r = Math.floor(slotIdx / cols);
+          const col = slotIdx % cols;
+          const boxX = margin + col * (cellW + margin);
+          const boxY = pageH - margin - (r + 1) * cellH - r * margin;
+          const scale = Math.min(cellW / emb.width, cellH / emb.height);
+          const drawW = emb.width * scale;
+          const drawH = emb.height * scale;
+          outPage.drawPage(emb, {
+            x: boxX + (cellW - drawW) / 2,
+            y: boxY + (cellH - drawH) / 2,
+            width: drawW,
+            height: drawH,
+          });
+        });
+      }
+
+      const imposedBytes = await outDoc.save();
+      const blob = new Blob([imposedBytes], { type: 'application/pdf' });
+      const copies = document.getElementById('nupCopies').value;
+      const btn = document.getElementById('btnQueueNupPrint');
+      const prevLabel = btn.textContent;
+      await submitJobBlob(
+        blob,
+        `notes-${factor}up-${Date.now()}.pdf`,
+        {
+          colorMode: document.getElementById('nupColorMode').value,
+          duplex: document.getElementById('nupDuplexToggle').checked,
+          copies,
+          paperSize: 'A4',
+          orientation: orient,
+          toolType: 'nup',
+        },
+        btn,
+        prevLabel
+      );
+    });
+
+    initPortalConfig();
+    renderMobileId();
+    renderMobilePass();
+    drawNupGridPreviewAndCost();
+  </script>
+</body>
+</html>

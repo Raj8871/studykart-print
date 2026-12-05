@@ -1,0 +1,55 @@
+{
+  "name": "studykart",
+  "version": "1.0.0",
+  "description": "StudyKart — Local QR Scan-to-Print desktop app and customer print portal",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/server.test.js",
+    "build:win": "node scripts/harden-build.js"
+  },
+  "build": {
+    "appId": "com.studykart.desktop",
+    "productName": "StudyKart",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "server.js",
+      "config.js",
+      "win-printer.js",
+      "supabase-sync.js",
+      "integrity.json",
+      "public/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh"
+    },
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    }
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "terser": "^5.51.4"
+  }
+}

@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyKart — Counter &amp; Print Tools</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <script src="/assets/pdf-lib.min.js"></script>
+</head>
+<body>
+  <!-- DESKTOP CLOSED-ACCESS LOGIN GATE -->
+  <div id="desktopLoginGate" class="modal-backdrop open" style="background:#0F172A; z-index:200;">
+    <div class="modal-card" style="max-width:420px;">
+      <div style="text-align:center; margin-bottom:16px;">
+        <div style="display:inline-flex; align-items:center; justify-content:center; margin-bottom:10px;">
+          <svg width="44" height="44" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="40" height="40" rx="10" fill="#0F172A"/>
+            <rect x="2" y="2" width="36" height="36" rx="9" stroke="#0284C7" stroke-width="1.6"/>
+            <path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/>
+            <circle cx="29" cy="11" r="3.5" fill="#0284C7"/>
+          </svg>
+        </div>
+        <div id="deskLoginLoaderLabel" style="font-size:12px; font-weight:700; color:#0284C7; letter-spacing:0.06em; text-transform:uppercase; margin-bottom:4px;">StudyKart</div>
+        <h2 class="card-title" style="font-size:20px; margin:0;">Sign In to StudyKart</h2>
+        <p class="card-sub" style="margin:4px 0 0;">Enter your Login ID and Password issued by Head Admin.</p>
+      </div>
+      <div class="field">
+        <label for="deskLoginUser">Login ID / Username</label>
+        <input type="text" id="deskLoginUser" placeholder="Enter Login ID or Email" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="deskLoginPass">Password</label>
+        <input type="password" id="deskLoginPass" placeholder="Enter password" autocomplete="current-password" />
+      </div>
+      <div id="deskLoginErr" style="display:none; color:#b91c1c; background:#fee2e2; padding:8px 10px; border-radius:6px; font-size:12px; margin-bottom:12px;"></div>
+      <button type="button" class="btn btn-primary" id="btnDeskLogin" style="width:100%;">Sign In</button>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand-identity" id="brandHomeTrigger" style="cursor:pointer;" title="Go to Home Workspace">
+      <div class="brand-logo-box" id="topbarLogoSlot">
+        <svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="40" height="40" rx="9" fill="#0F172A"/>
+          <path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/>
+          <circle cx="29" cy="11" r="3.5" fill="#0284C7"/>
+        </svg>
+      </div>
+      <div class="brand-titles">
+        <span class="brand-shop-title" id="topbarShopTitle">StudyKart</span>
+        <span class="brand-sub-label" id="topbarBrandSub">StudyKart</span>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="counter">Incoming Prints</button>
+      <button class="tab-btn" data-tab="idcard">ID Card A4</button>
+      <button class="tab-btn" data-tab="passport">Passport Sheet</button>
+      <button class="tab-btn" data-tab="imgpdf">Img &rarr; PDF</button>
+      <button class="tab-btn" id="btnTopbarSupport" data-route="/support" title="Contact Support / Raise Issue Ticket">Support</button>
+    </nav>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div class="status-pill" id="printerStatusPill">
+        <span class="dot"></span>
+        <span id="printerModePill">Online</span>
+      </div>
+      <button class="btn" id="btnOpenProfile" title="Profile, Settings, User Management &amp; Version Updates" style="display:inline-flex; align-items:center; gap:8px; background:#0284C7; color:#fff; border-color:#0284C7; border-radius:999px; height:36px; padding:0 14px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span id="profileBadgeText">Profile</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="globalBroadcastBanner" class="broadcast-banner">
+    <div>
+      <strong id="bannerBroadcastTitle" style="font-size:13px;">Notice</strong>
+      <span id="bannerBroadcastMsg" style="font-size:13px; margin-left:8px;"></span>
+    </div>
+    <button type="button" class="btn btn-sm" id="btnDismissBroadcast">Dismiss</button>
+  </div>
+
+  <main class="container">
+    <!-- TAB 1: COUNTER QUEUE & QR -->
+    <section id="tab-counter" class="tab-panel active">
+      <div class="stats-strip">
+        <div class="stat-card">
+          <div class="stat-label">Pending / Waiting</div>
+          <div class="stat-value" id="statPending">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Printed Jobs</div>
+          <div class="stat-value" id="statPrinted" style="color:#16a34a;">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Collected Revenue</div>
+          <div class="stat-value" id="statRevenue" style="color:#2563eb;">&#8377;0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Payment Gate</div>
+          <div class="stat-value" id="statPaymentMode" style="font-size:16px; margin-top:8px;">Off (Free)</div>
+        </div>
+      </div>
+
+      <div class="grid-counter">
+        <div class="card card-dark">
+          <h2 class="card-title">Customer Phone QR Upload</h2>
+          <p class="card-sub">Customers scan this QR on Wi-Fi to upload PDFs &amp; photos. Verified jobs appear here automatically.</p>
+          <div class="qr-box">
+            <img id="qrImage" alt="Counter QR Code" />
+          </div>
+          <div class="url-box" id="uploadUrlText">Loading phone upload URL...</div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnDownloadQrPoster" style="width:100%; margin-bottom:4px;">Download Branded QR Standee</button>
+            <button class="btn btn-dark-ghost" id="btnRotateQr">Reset QR Code</button>
+            <button class="btn btn-dark-ghost" id="btnCopyUrl">Copy URL</button>
+            <a class="btn btn-dark-ghost" id="btnOpenMobile" target="_blank" style="text-decoration:none;">Test Portal</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="queue-header">
+            <div>
+              <h2 class="card-title" style="margin:0;">Incoming Print Queue</h2>
+              <p class="card-sub" style="margin:2px 0 0;">Live customer uploads, page counts, payments &amp; print jobs</p>
+            </div>
+            <div class="btn-row">
+              <label class="btn" style="display:inline-flex;align-items:center;gap:6px;">
+                + Add Local File
+                <input type="file" id="localQuickUpload" accept=".pdf,image/*" hidden />
+              </label>
+            </div>
+          </div>
+
+          <div id="queueList" class="queue-list">
+            <div class="empty-state">
+              No print jobs yet. Ask a customer to scan the counter QR code or add a file from the Print Tools.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ID CARD A4 MAKER -->
+    <section id="tab-idcard" class="tab-panel">
+      <div class="tool-grid">
+        <div class="card">
+          <h2 class="card-title">Aadhaar &amp; ID Card A4 Maker</h2>
+          <p class="card-sub">Places Front &amp; Back at exact CR80 size (85.6 &times; 54 mm) on 300 DPI A4 sheet.</p>
+
+          <div class="field">
+            <label for="idFrontInput">Front Side Image</label>
+            <input type="file" id="idFrontInput" accept="image/*" />
+          </div>
+          <div class="field">
+            <label for="idBackInput">Back Side Image</label>
+            <input type="file" id="idBackInput" accept="image/*" />
+          </div>
+          <div class="field">
+            <label>
+              <input type="checkbox" id="idEnhanceCheck" checked />
+              Smart Auto-Enhance (Lift Shadows &amp; Contrast)
+            </label>
+          </div>
+          <div class="field">
+            <label for="idLayoutMode">A4 Alignment Layout</label>
+            <select id="idLayoutMode">
+              <option value="stacked">Top &amp; Bottom Centered (Recommended)</option>
+              <option value="side">Side-by-Side (Left &amp; Right)</option>
+            </select>
+          </div>
+          <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:12px;">Print Size &amp; Scaling</strong>
+              <label style="font-size:11px; font-weight:600; display:inline-flex; align-items:center; gap:4px; margin:0;">
+                <input type="checkbox" id="idSyncScaleCheck" checked />
+                Sync Front &amp; Back
+              </label>
+            </div>
+            <div style="display:flex; gap:6px; margin-bottom:8px;">
+              <button type="button" class="btn btn-sm id-scale-preset" data-scale="100" style="flex:1;">CR80 100%</button>
+              <button type="button" class="btn btn-sm btn-primary id-scale-preset" data-scale="125" style="flex:1;">Readable 125%</button>
+              <button type="button" class="btn btn-sm id-scale-preset" data-scale="150" style="flex:1;">Large 150%</button>
+            </div>
+            <div class="field" style="margin-bottom:6px;">
+              <label for="idFrontScaleSlider" style="font-size:12px;">Front Card Size: <span id="idFrontScaleVal" class="mono">125%</span></label>
+              <input type="range" id="idFrontScaleSlider" min="80" max="175" value="125" style="width:100%;" />
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label for="idBackScaleSlider" style="font-size:12px;">Back Card Size: <span id="idBackScaleVal" class="mono">125%</span></label>
+              <input type="range" id="idBackScaleSlider" min="80" max="175" value="125" style="width:100%;" />
+            </div>
+          </div>
+          <div class="field">
+            <label>
+              <input type="checkbox" id="idCutBorderCheck" checked />
+              Draw Thin Cut Border
+            </label>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="idCopies">Copies</label>
+              <input type="number" id="idCopies" min="1" max="99" value="1" />
+            </div>
+            <div class="field">
+              <label for="idColorMode">Color Mode</label>
+              <select id="idColorMode">
+                <option value="color">Color</option>
+                <option value="bw">Black &amp; White</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:14px;">
+            <button class="btn btn-primary" id="btnIdDownload">Download A4 PNG</button>
+            <button class="btn btn-success" id="btnIdSendQueue">Send to Print Queue</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="canvas-wrap">
+            <canvas id="idCanvas" width="1240" height="1754"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PASSPORT PHOTO SHEET -->
+    <section id="tab-passport" class="tab-panel">
+      <div class="tool-grid">
+        <div class="card">
+          <h2 class="card-title">Passport Photo Sheet Maker</h2>
+          <p class="card-sub">Generates 3.5 &times; 4.5 cm passport photos with cut borders on A4 or 4&times;6 sheets.</p>
+
+          <div class="field">
+            <label for="passPhotoInput">Upload Portrait Photo</label>
+            <input type="file" id="passPhotoInput" accept="image/*" />
+          </div>
+          <div class="field">
+            <label for="passSheetSize">Sheet Paper Size</label>
+            <select id="passSheetSize">
+              <option value="4x6">4&times;6 Photo Sheet (1200 &times; 1800 px)</option>
+              <option value="A4">A4 Sheet (2480 &times; 3508 px)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="passCount">Number of Photos</label>
+            <select id="passCount">
+              <option value="6">6 Photos</option>
+              <option value="8" selected>8 Photos</option>
+              <option value="12">12 Photos</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>
+              <input type="checkbox" id="passBorderCheck" checked />
+              Include White Margin &amp; Cut Border
+            </label>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="passCopies">Copies</label>
+              <input type="number" id="passCopies" min="1" max="99" value="1" />
+            </div>
+            <div class="field">
+              <label for="passColorMode">Color Mode</label>
+              <select id="passColorMode">
+                <option value="color">Color</option>
+                <option value="bw">Black &amp; White</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:14px;">
+            <button class="btn btn-primary" id="btnPassDownload">Download Sheet PNG</button>
+            <button class="btn btn-success" id="btnPassSendQueue">Send to Print Queue (Color)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="canvas-wrap">
+            <canvas id="passCanvas" width="1200" height="1800"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: IMAGE TO PDF & COMPRESSOR -->
+    <section id="tab-imgpdf" class="tab-panel">
+      <div class="tool-grid">
+        <div class="card">
+          <h2 class="card-title">Image to PDF &amp; Compressor</h2>
+          <p class="card-sub">Combine JPG/PNG images into an A4 PDF or compress images locally for forms.</p>
+
+          <div class="field">
+            <label for="pdfImagesInput">Select One or More Images</label>
+            <input type="file" id="pdfImagesInput" accept="image/*" multiple />
+          </div>
+          <div class="field">
+            <label for="compressQuality">JPEG Quality: <span id="qualityVal">80%</span></label>
+            <input type="range" id="compressQuality" min="20" max="95" value="80" style="width:100%;" />
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="pdfCopies">Copies</label>
+              <input type="number" id="pdfCopies" min="1" max="99" value="1" />
+            </div>
+            <div class="field">
+              <label for="pdfColorMode">Color Mode</label>
+              <select id="pdfColorMode">
+                <option value="bw">Black &amp; White</option>
+                <option value="color">Color</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pdfPaperSize">Paper Size</label>
+            <select id="pdfPaperSize">
+              <option value="A4">A4</option>
+              <option value="Letter">Letter</option>
+              <option value="Legal">Legal</option>
+              <option value="A5">A5</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pdfMarginMm">Page Margin / Border</label>
+            <select id="pdfMarginMm">
+              <option value="0" selected>No Margin (Edge-to-Edge Full A4)</option>
+              <option value="4">Slim Margin (4mm)</option>
+              <option value="8">Standard Margin (8mm)</option>
+            </select>
+          </div>
+          <div class="btn-row" style="margin-top:14px;">
+            <button class="btn btn-primary" id="btnMakePdf">Download A4 PDF</button>
+            <button class="btn btn-success" id="btnSendPdfQueue">Send PDF to Queue</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Selected Images (<span id="pdfImageCount">0</span>)</h3>
+          <p class="card-sub">All processing happens locally on your computer with zero server uploads.</p>
+          <div id="pdfPreviewList" class="queue-list">
+            <div class="empty-state">Select images on the left to preview and convert to A4 PDF.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- FULL-SCREEN ROUTE: /profile -->
+    <section id="tab-profile" class="tab-panel">
+      <div class="full-view-header">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <button type="button" class="btn" id="btnCloseProfile">&larr; Back to Counter</button>
+          <div class="logo-preview-thumb" id="profHeaderLogoSlot">
+            <svg width="28" height="28" viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="9" fill="#0F172A"/><path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/><circle cx="29" cy="11" r="3.5" fill="#0284C7"/></svg>
+          </div>
+          <div>
+            <h2 class="card-title" id="profModalTitle" style="font-size:20px; margin:0;">StudyKart</h2>
+            <p class="card-sub" id="profModalSub" style="margin:0;">StudyKart</p>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button type="button" class="btn btn-danger" id="btnDeskLogout">Logout</button>
+          <button type="button" class="btn btn-primary" id="btnSaveProfile">Save Profile &amp; Activate</button>
+        </div>
+      </div>
+
+      <div class="full-view-grid">
+        <div class="card card-dark">
+          <h3 class="card-title" style="margin:0 0 4px;">Permanent Shop QR Code</h3>
+          <p class="card-sub" style="margin:0 0 12px;">Fixed to your shop account until you click Reset QR Code.</p>
+          <div class="qr-box">
+            <img id="profQrImage" alt="Permanent Shop QR Code" />
+          </div>
+          <div class="url-box" id="profQrUrlText">Loading QR URL...</div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" class="btn btn-primary" id="btnProfDownloadQr">Download Shop QR Standee</button>
+            <button type="button" class="btn btn-dark-ghost" id="btnProfResetQr">Reset QR Code</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="prof-row-list">
+            <!-- ROW 1: Branding, Pricing & Payment Gateways -->
+            <div class="prof-row-item active" data-prof-row="pricing">
+              <button type="button" class="prof-row-header" data-prof-tab="pricing">
+                <div>
+                  <div class="prof-row-title">1. Branding, Pricing &amp; Payment Gateways</div>
+                  <div class="prof-row-sub">Shop name, logo, print rates (&#8377;), Razorpay &amp; UPI counter gate</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabPricing">
+            <details class="sk-accordion" open>
+              <summary>1. Shop Identity &amp; Branding</summary>
+              <div class="sk-accordion-body">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                  <div class="field">
+                    <label for="profShopName">Shop Name (Bold Display Title)</label>
+                    <input type="text" id="profShopName" placeholder="e.g. Campus Print Hub" />
+                  </div>
+                  <div class="field">
+                    <label for="profQrTagline">QR Standee Message</label>
+                    <input type="text" id="profQrTagline" placeholder="Scan &amp; Print Instantly" />
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:10px;">
+                  <div class="logo-preview-thumb" id="profLogoPreview"></div>
+                  <div style="flex:1;">
+                    <label for="profShopLogoInput" style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Shop Logo (Optional, auto-compressed &lt;50KB)</label>
+                    <input type="file" id="profShopLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
+                  </div>
+                  <button type="button" class="btn btn-sm" id="btnClearOwnLogo">Use Default StudyKart</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="sk-accordion">
+              <summary>2. Print Pricing (&#8377; Rates)</summary>
+              <div class="sk-accordion-body">
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                  <div class="field">
+                    <label for="profRateBw">B&amp;W / Page (&#8377;)</label>
+                    <input type="number" id="profRateBw" min="0" step="0.5" value="2" />
+                  </div>
+                  <div class="field">
+                    <label for="profRateColor">Color / Page (&#8377;)</label>
+                    <input type="number" id="profRateColor" min="0" step="0.5" value="10" />
+                  </div>
+                  <div class="field">
+                    <label for="profRateSpecial">ID Card A4 (&#8377;)</label>
+                    <input type="number" id="profRateSpecial" min="0" step="1" value="20" />
+                  </div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                  <div class="field" style="margin-bottom:0;">
+                    <label for="profRatePass6">Passport 6 Photos (&#8377;)</label>
+                    <input type="number" id="profRatePass6" min="0" step="1" value="30" />
+                  </div>
+                  <div class="field" style="margin-bottom:0;">
+                    <label for="profRatePass8">Passport 8 Photos (&#8377;)</label>
+                    <input type="number" id="profRatePass8" min="0" step="1" value="40" />
+                  </div>
+                  <div class="field" style="margin-bottom:0;">
+                    <label for="profRatePass12">Passport 12 Photos (&#8377;)</label>
+                    <input type="number" id="profRatePass12" min="0" step="1" value="50" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="sk-accordion">
+              <summary>3. Customer Payments (Razorpay / UPI)</summary>
+              <div class="sk-accordion-body">
+                <div class="field">
+                  <label for="profPaymentMode">Customer Payment Gate</label>
+                  <select id="profPaymentMode">
+                    <option value="off">Off (Print Directly Without Payment)</option>
+                    <option value="razorpay">Razorpay (Auto-Verify &amp; Auto-Print After Payment)</option>
+                    <option value="upi">Direct Shop UPI QR (0% Fee &bull; 1-Click Confirm)</option>
+                  </select>
+                </div>
+                <div id="razorpayFields" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:12px;">
+                  <div class="field">
+                    <label for="profRzpKeyId">Razorpay Key ID</label>
+                    <input type="text" id="profRzpKeyId" placeholder="rzp_live_... or rzp_test_..." />
+                  </div>
+                  <div class="field" style="margin-bottom:0;">
+                    <label for="profRzpKeySecret">Razorpay Key Secret (Stored Locally Only)</label>
+                    <input type="password" id="profRzpKeySecret" placeholder="Paste Razorpay Key Secret" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px;" />
+                  </div>
+                </div>
+                <div id="upiFields" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:0; display:none;">
+                  <div class="field" style="margin-bottom:0;">
+                    <label for="profUpiId">Your Shop UPI ID</label>
+                    <input type="text" id="profUpiId" placeholder="yourname@okicici or 9876543210@ybl" />
+                  </div>
+                </div>
+              </div>
+            </details>
+              </div>
+            </div>
+
+            <!-- ROW 2: Mobile Controls -->
+            <div class="prof-row-item" data-prof-row="mobile">
+              <button type="button" class="prof-row-header" data-prof-tab="mobile">
+                <div>
+                  <div class="prof-row-title">2. Mobile QR Controls</div>
+                  <div class="prof-row-sub">Enable or hide ID Card, Passport, Enhancer &amp; N-up on customer phones in real time</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabMobile">
+            <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                <div>
+                  <h4 style="margin:0; font-size:14px; font-weight:700;">Mobile QR Page Feature Controls</h4>
+                  <p style="margin:2px 0 0; font-size:12px; color:var(--text-muted);">Toggle which tools appear on your shop's mobile QR web interface in real time.</p>
+                </div>
+                <span class="live-sync-pill">Live Realtime Sync</span>
+              </div>
+              <div class="feature-grid-wrap">
+                <div>
+                  <div class="feature-toggle-item">
+                    <span>ID Card A4 Layout</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="id_card_a4" checked /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item">
+                    <span>Passport Photo Maker</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="passport_photo" checked /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item">
+                    <span>Image to PDF</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="image_to_pdf" checked /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item">
+                    <span>Smart Document Enhancer (Magic B&amp;W)</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="smart_doc_enhancer" checked /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item" style="margin-bottom:0;">
+                    <span>Multi-Page Notes Saver (N-up)</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:11px; font-weight:700; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase;">Live Mobile Preview</div>
+                  <div class="mobile-preview-frame">
+                    <div class="mobile-preview-top" id="profPreviewShopName">StudyKart</div>
+                    <div class="mobile-preview-body" id="profMobilePreviewList"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+              </div>
+            </div>
+
+            <!-- ROW 3: Theme Controller -->
+            <div class="prof-row-item" data-prof-row="theme">
+              <button type="button" class="prof-row-header" data-prof-tab="theme">
+                <div>
+                  <div class="prof-row-title">3. Theme &amp; UI Controller</div>
+                  <div class="prof-row-sub">Background color, cobalt accents, header bar styling, font &amp; loader settings</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabTheme">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; flex-wrap:wrap;">
+              <div>
+                <h4 style="margin:0; font-size:15px;">Theme &amp; UI Controller</h4>
+                <p style="margin:2px 0 0; font-size:12px; color:var(--text-muted);">Customize colors, typography, header height, font size &amp; front loader. Changes auto-save cleanly.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm" id="btnResetThemeDefaults">Reset Slate &amp; Cobalt</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveThemeNow">Save Theme Permanently</button>
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:12px;">
+              <div class="field" style="margin:0;">
+                <label for="themeCanvasBg">Background Color</label>
+                <input type="color" id="themeCanvasBg" value="#F8FAFC" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="themePrimaryColor">Primary Button / Accent</label>
+                <input type="color" id="themePrimaryColor" value="#0284C7" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="themeHeaderBg">Header Bar Background</label>
+                <input type="color" id="themeHeaderBg" value="#0F172A" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
+              <div class="field" style="margin:0;">
+                <label for="themeHeaderHeight">Header Height (<span id="themeHeaderHeightVal">62px</span>)</label>
+                <input type="range" id="themeHeaderHeight" min="52" max="88" value="62" style="width:100%;" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="themeFontSize">Base Text Size (<span id="themeFontSizeVal">14px</span>)</label>
+                <input type="range" id="themeFontSize" min="13" max="17" value="14" style="width:100%;" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="themeCardRadius">Card Radius (<span id="themeCardRadiusVal">12px</span>)</label>
+                <input type="range" id="themeCardRadius" min="4" max="20" value="12" style="width:100%;" />
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+              <div class="field" style="margin:0;">
+                <label for="themeFontFamily">Font Family</label>
+                <select id="themeFontFamily">
+                  <option value="Inter">Inter (Modern UI)</option>
+                  <option value="System">System Sans-Serif</option>
+                  <option value="Mono">JetBrains Mono (Technical)</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="themeLoaderLabel">Front Loader Title</label>
+                <input type="text" id="themeLoaderLabel" value="Loading StudyKart..." />
+              </div>
+            </div>
+            <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px;">
+              <div style="font-size:12px; font-weight:700; margin-bottom:6px;">Header Status Pill Visibility</div>
+              <div style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">StudyKart brand logo and subtitle remain permanently visible across all workspaces.</div>
+              <div class="feature-toggle-item" style="margin-bottom:0;">
+                <span>Show Printer Online Status Pill</span>
+                <label class="switch-44"><input type="checkbox" id="themeShowPrinterPill" checked /><span class="slider-44"></span></label>
+              </div>
+            </div>
+              </div>
+            </div>
+
+            <!-- ROW 4: Printer & Automation -->
+            <div class="prof-row-item" data-prof-row="printer">
+              <button type="button" class="prof-row-header" data-prof-tab="printer">
+                <div>
+                  <div class="prof-row-title">4. Printer &amp; Automation Settings</div>
+                  <div class="prof-row-sub">USB / LAN printers, Default Duplex (OFF), FIFO auto-print &amp; auto-purge privacy</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabPrinter">
+            <div id="profPrinterStatusSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:13px; font-weight:600;">Checking connected printer...</div>
+            <p class="card-sub" id="detectedPrinterInfo">Detecting connected USB / LAN printers...</p>
+            <div class="field">
+              <label for="connectionModeSelect">Connection Mode</label>
+              <select id="connectionModeSelect">
+                <option value="usb">USB Printer (Direct USB Cable)</option>
+                <option value="lan">LAN / Wi-Fi Network Printer</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bwPrinterSelect">B&amp;W Document Printer</label>
+              <select id="bwPrinterSelect">
+                <option value="">System Print Dialog (Ask Each Time)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="colorPrinterSelect">Color / Photo Printer</label>
+              <select id="colorPrinterSelect">
+                <option value="">System Print Dialog (Ask Each Time)</option>
+              </select>
+            </div>
+            <div class="toggle-row">
+              <span>Default Double-Sided (Duplex) Printing</span>
+              <label class="switch">
+                <input type="checkbox" id="defaultDuplexToggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-row" style="margin-top:10px;">
+              <span>Auto-Print Instantly (FIFO Queue)</span>
+              <label class="switch">
+                <input type="checkbox" id="autoPrintToggle" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="toggle-row" style="margin-top:10px; margin-bottom:12px;">
+              <span>Auto-Delete Files After Print or Error</span>
+              <label class="switch">
+                <input type="checkbox" id="autoDeleteToggle" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <button type="button" class="btn" id="btnRefreshPrinters">Refresh Connected Printers</button>
+              </div>
+            </div>
+
+            <!-- ROW 5: User Management & Subscription Renewal (Head Admin Only) -->
+            <div class="prof-row-item admin-only-nav" data-prof-row="accounts" style="display:none;">
+              <button type="button" class="prof-row-header" data-prof-tab="accounts">
+                <div>
+                  <div class="prof-row-title">5. User Management &amp; Subscription Billing</div>
+                  <div class="prof-row-sub">Create shops, extend expiry (+30d), Razorpay auto-renew &amp; Head Admin UPI/Contact</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabAccounts">
+            <div class="toggle-row" style="border-top:none; padding-top:0; margin-bottom:12px;">
+              <div>
+                <div>Closed-Access Mode (Disable Public Sign-up)</div>
+                <div style="font-size:12px; color:var(--text-muted); font-weight:400;">
+                  Enforce active, non-expired accounts provisioned exclusively by Head Admin.
+                </div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="requireLoginToggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px;">
+              <div style="font-size:13px; font-weight:700; margin-bottom:10px;">Create New Shop / User Account</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr 140px; gap:8px;">
+                <div class="field"><label>User ID / Email *</label><input type="text" id="newAccUser" placeholder="Username / Email" /></div>
+                <div class="field"><label>Password / PIN *</label><input type="password" id="newAccPass" placeholder="Password / PIN" /></div>
+                <div class="field">
+                  <label>Role</label>
+                  <select id="newAccRole">
+                    <option value="standard_user">Standard User</option>
+                    <option value="operator">Operator</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                <div class="field" style="margin:0;">
+                  <label for="newAccShop">Shop Name *</label>
+                  <input type="text" id="newAccShop" placeholder="Required: e.g. Campus Print Hub" required />
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="newAccLogoInput">Upload Shop Logo (Optional, &lt;50KB)</label>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input type="file" id="newAccLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
+                    <div class="logo-preview-thumb" id="newAccLogoPreview" style="width:36px; height:36px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; align-items:end;">
+                <div class="field" style="margin:0;"><label>Validity (Days)</label><input type="number" id="newAccDays" value="30" min="1" /></div>
+                <div class="field" style="margin:0;"><label>Plan Fee (&#8377;)</label><input type="number" id="newAccPlanFee" value="500" min="0" /></div>
+                <div class="field" style="margin:0;"><label>Paid (&#8377;)</label><input type="number" id="newAccPaidAmount" value="500" min="0" /></div>
+                <div class="field" style="margin:0;"><label>B&amp;W (&#8377;)</label><input type="number" id="newAccRateBw" value="2" min="0" step="0.5" /></div>
+                <div class="field" style="margin:0;"><label>Color (&#8377;)</label><input type="number" id="newAccRateColor" value="10" min="0" step="0.5" /></div>
+                <button type="button" class="btn btn-primary" id="btnCreateAccount">Create User</button>
+              </div>
+              <input type="hidden" id="newAccCredits" value="0" />
+            </div>
+
+            <details class="sk-accordion" style="margin-bottom:14px;">
+              <summary>Subscription Renewal &amp; Head Admin Contact Settings</summary>
+              <div class="sk-accordion-body">
+                <p style="margin:0 0 10px; font-size:12px; color:var(--text-muted);">
+                  Shown automatically when any shop's validity expires. Enable Razorpay for instant self-renewal (+Days) or show your contact details for manual renewal.
+                </p>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+                  <div class="field" style="margin:0;"><label>Monthly Renewal Fee (&#8377;)</label><input type="number" id="subAdminFee" value="499" min="0" /></div>
+                  <div class="field" style="margin:0;"><label>Extend Days / Renewal</label><input type="number" id="subAdminDays" value="30" min="1" /></div>
+                  <div class="field" style="margin:0;"><label>Head Admin Phone</label><input type="text" id="subAdminPhone" value="7835894055" placeholder="7835894055" /></div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+                  <div class="field" style="margin:0;"><label>WhatsApp Number</label><input type="text" id="subAdminWhatsapp" value="7835894055" placeholder="7835894055" /></div>
+                  <div class="field" style="margin:0;"><label>Support Email</label><input type="email" id="subAdminEmail" value="rajan88711@gmail.com" placeholder="rajan88711@gmail.com" /></div>
+                  <div class="field" style="margin:0;"><label>Manual Renewal UPI ID</label><input type="text" id="subAdminUpi" placeholder="yourupi@okaxis" /></div>
+                </div>
+                <div class="field" style="margin-bottom:8px;">
+                  <label>Instructions for Expired Shop Users</label>
+                  <input type="text" id="subAdminNote" placeholder="Contact Head Admin after payment to reactivate for 30 days." />
+                </div>
+                <div class="toggle-row" style="margin-bottom:8px;">
+                  <span>Enable Razorpay Auto-Renewal on Expired Accounts</span>
+                  <label class="switch-44"><input type="checkbox" id="subRzpEnabled" /><span class="slider-44"></span></label>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end;">
+                  <div class="field" style="margin:0;"><label>Subscription Razorpay Key ID</label><input type="text" id="subRzpKeyId" placeholder="rzp_live_... or rzp_test_..." /></div>
+                  <div class="field" style="margin:0;"><label>Subscription Razorpay Key Secret</label><input type="password" id="subRzpKeySecret" placeholder="Enter secret key" /></div>
+                  <button type="button" class="btn btn-primary" id="btnSaveSubAdminSettings">Save Subscription Settings</button>
+                </div>
+              </div>
+            </details>
+
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">Click any user row below to open their full-screen detail &amp; management page.</div>
+            <div style="max-height:300px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>User</th><th>Shop Name</th><th>Role</th><th>Status</th><th>Valid Until</th><th>Pricing (B&amp;W/Col)</th><th>Manage</th></tr>
+                </thead>
+                <tbody id="accountsTableBody"></tbody>
+              </table>
+            </div>
+              </div>
+            </div>
+
+            <!-- ROW 6: Head Admin Sections / User Support -->
+            <div class="prof-row-item" data-prof-row="workspace">
+              <button type="button" class="prof-row-header" data-prof-tab="workspace">
+                <div>
+                  <div class="prof-row-title">6. Support, Broadcasts &amp; Executive Controls</div>
+                  <div class="prof-row-sub">Jump directly to Executive Dashboard, Support Inbox, Broadcasts or Shortcuts</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabWorkspace">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px;">
+                  <button type="button" class="btn btn-primary admin-only-nav" style="display:none;" data-prof-nav="/admin/dashboard">Open Executive Dashboard</button>
+                  <button type="button" class="btn admin-only-nav" style="display:none;" data-prof-nav="/admin/support">Open Support Inbox</button>
+                  <button type="button" class="btn admin-only-nav" style="display:none;" data-prof-nav="/admin/broadcast">Open Broadcast &amp; Terminals</button>
+                  <button type="button" class="btn user-top-tab" data-prof-nav="/support">Open Support Desk</button>
+                  <button type="button" class="btn" id="btnOpenShortcuts">Keyboard Shortcuts (Alt+K)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- ROW 7: Software Version & App Updates -->
+            <div class="prof-row-item" data-prof-row="version">
+              <button type="button" class="prof-row-header" data-prof-tab="version">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <div class="prof-row-title">7. Software Version &amp; App Updates</div>
+                    <div class="prof-row-sub">Check installed version, apply new updates or publish releases</div>
+                  </div>
+                  <span class="tag mono" id="appVersionPill" style="background:#0F172A; color:#fff;">v1.0.0</span>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabVersion">
+                <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; font-size:13px;">
+                  <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Installed Version:</span><strong class="mono" id="verModalCurrent">v1.0.0</strong></div>
+                  <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Latest Available:</span><strong class="mono" id="verModalLatest" style="color:#0284C7;">v1.0.0</strong></div>
+                  <div id="verModalNotesBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
+                    <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; margin-bottom:3px;">What's New</div>
+                    <div id="verModalNotesText" style="font-size:12px; color:#0F172A; white-space:pre-wrap;"></div>
+                  </div>
+                </div>
+
+                <div id="verUpdateReadyBox" style="display:none; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; padding:12px; margin-bottom:12px;">
+                  <div style="font-size:13px; font-weight:700; color:#92400E; margin-bottom:4px;">New Update Available!</div>
+                  <p style="margin:0 0 10px; font-size:12px; color:#78350F;">Click Update below to download &amp; apply all new UI, features, and platform changes right now.</p>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary" id="btnApplyAppUpdate" style="flex:1;">Update Now</button>
+                    <button type="button" class="btn" id="btnDownloadInstallerExe" style="display:none;">Download Installer (.exe)</button>
+                  </div>
+                </div>
+
+                <div id="verAdminPublishBox" style="display:none; border-top:1px solid var(--border); padding-top:12px; margin-top:8px;">
+                  <div style="font-size:13px; font-weight:700; margin-bottom:8px;">Publish New App Update (Head Admin)</div>
+                  <div style="display:grid; grid-template-columns:130px 1fr; gap:8px; margin-bottom:8px;">
+                    <div class="field" style="margin:0;"><label>New Version</label><input type="text" id="verPushVersionInput" placeholder="1.0.1" /></div>
+                    <div class="field" style="margin:0;"><label>Installer URL (Optional HTTPS .exe)</label><input type="url" id="verPushUrlInput" placeholder="https://.../StudyKart-Setup.exe" /></div>
+                  </div>
+                  <div class="field" style="margin-bottom:8px;">
+                    <label>Release Notes / Changelog</label>
+                    <input type="text" id="verPushNotesInput" placeholder="What changed in this update?" />
+                  </div>
+                  <button type="button" class="btn btn-primary" id="btnPushVersionRelease" style="width:100%;">Push Version Update to All Users</button>
+                </div>
+
+                <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:12px;">
+                  <div style="font-size:12px; font-weight:700; color:#334155; margin-bottom:6px;">Version History &amp; Changelog</div>
+                  <div id="verHistoryList" style="display:flex; flex-direction:column; gap:6px; max-height:180px; overflow:auto;">
+                    <div style="font-size:12px; color:#64748b;">v1.0.0 &bull; Initial Release</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ROW 8: Audit Logs & Supabase (Head Admin Only) -->
+            <div class="prof-row-item admin-only-nav" data-prof-row="logs" style="display:none;">
+              <button type="button" class="prof-row-header" data-prof-tab="logs">
+                <div>
+                  <div class="prof-row-title">8. Audit Logs &amp; Cloud Sync (Supabase)</div>
+                  <div class="prof-row-sub">Database status, cloud push/pull sync &amp; zero-retention print purge logs</div>
+                </div>
+                <span class="prof-row-chevron">&#9654;</span>
+              </button>
+              <div class="prof-row-panel" id="profTabLogs">
+            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <div style="font-size:13px; font-weight:700;">Supabase Cloud Sync (PostgreSQL + RLS &bull; Metadata Only)</div>
+                <span class="status-chip-env" id="supaEnvStatusChip">Checking local env...</span>
+              </div>
+              <div id="supaManualFields" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <div class="field" style="margin:0;">
+                  <label for="profSupaUrl">Supabase Project URL (Optional Override)</label>
+                  <input type="text" id="profSupaUrl" placeholder="Auto-configured from .env if set" />
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="profSupaKey">Service Role Key (Local Env Only)</label>
+                  <input type="password" id="profSupaKey" placeholder="Configured locally (never exposed)" />
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                <button type="button" class="btn" id="btnTestSupabase">Test Supabase Connection</button>
+                <button type="button" class="btn btn-primary" id="btnPushGlobalUpdate">Push Update to All Terminals</button>
+                <button type="button" class="btn" id="btnPullGlobalUpdate">Sync Update Now</button>
+              </div>
+              <div id="supaTestResult" style="display:none; margin-top:8px; font-size:12px; padding:8px 10px; border-radius:6px;"></div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong style="font-size:13px;">Print &amp; Auto-Delete Audit Logs (No Document Storage)</strong>
+              <button type="button" class="btn btn-sm" id="btnRefreshLogs">Refresh Logs</button>
+            </div>
+            <div style="max-height:260px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Job ID</th><th>User</th><th>File</th><th>Amount</th><th>Status</th><th>Purged At</th></tr>
+                </thead>
+                <tbody id="logsTableBody"></tbody>
+              </table>
+            </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN ROUTE: /admin/users/:id -->
+    <section id="tab-admin-user" class="tab-panel">
+      <div class="full-view-header">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <button type="button" class="btn" id="btnBackToProfileFromUser">&larr; Back to User Management</button>
+          <div class="logo-preview-thumb" id="userDetailHeaderLogo"></div>
+          <div>
+            <h2 class="card-title" id="userDetailShopTitle" style="font-size:20px; margin:0;">Shop User</h2>
+            <p class="card-sub" style="margin:0;">StudyKart &bull; <span id="userDetailSubtitle" class="mono"></span></p>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="tag" id="userDetailStatusTag">active</span>
+          <button type="button" class="btn btn-primary" id="btnSaveUserDetail">Save Changes</button>
+        </div>
+      </div>
+
+      <div class="full-view-grid">
+        <div class="card card-dark">
+          <h3 class="card-title" style="margin:0 0 4px;">Account QR &amp; Access Controls</h3>
+          <p class="card-sub" style="margin:0 0 12px;">Permanent token bound to this shop account.</p>
+          <div class="qr-box" style="padding:10px;">
+            <img id="userDetailQrImg" alt="User Shop QR" style="width:170px; height:170px;" />
+          </div>
+          <div class="url-box" id="userDetailQrToken">-</div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button type="button" class="btn btn-dark-ghost" id="btnUserResetQr">Reset User QR Code</button>
+            <button type="button" class="btn btn-success" id="btnUserReactivate">Reactivate Account</button>
+            <button type="button" class="btn" style="background:#f59e0b; color:#fff; border-color:#f59e0b;" id="btnUserSuspend">Suspend Account</button>
+            <button type="button" class="btn btn-danger" id="btnUserBlock">Block Account</button>
+            <button type="button" class="btn btn-danger" id="btnUserDelete" style="margin-top:6px;">Delete Account</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" style="margin:0 0 14px;">Inline Account &amp; Pricing Settings</h3>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="field">
+              <label for="editAccUser">Login / User ID</label>
+              <input type="text" id="editAccUser" />
+            </div>
+            <div class="field">
+              <label for="editAccPassword">Change Password (leave blank to keep current)</label>
+              <input type="password" id="editAccPassword" placeholder="Enter new password" />
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="field">
+              <label for="editAccShopName">Shop Name *</label>
+              <input type="text" id="editAccShopName" required />
+            </div>
+            <div class="field">
+              <label for="editAccValidDate">Account Validity Expiry Date</label>
+              <div style="display:flex; gap:6px;">
+                <input type="date" id="editAccValidDate" style="flex:1;" />
+                <button type="button" class="btn btn-sm" id="btnUserExtend30">+30d</button>
+                <button type="button" class="btn btn-sm" id="btnUserExtend90">+90d</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; margin-bottom:14px;">
+            <div class="logo-preview-thumb" id="editAccLogoPreview"></div>
+            <div style="flex:1;">
+              <label for="editAccLogoInput" style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Edit Shop Logo (Optional, &lt;50KB)</label>
+              <input type="file" id="editAccLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
+            </div>
+            <button type="button" class="btn btn-sm" id="btnUserClearLogo">Remove Logo</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
+            <div class="field">
+              <label for="editAccRateBw">B&amp;W / Page (&#8377;)</label>
+              <input type="number" id="editAccRateBw" min="0" step="0.5" />
+            </div>
+            <div class="field">
+              <label for="editAccRateColor">Color / Page (&#8377;)</label>
+              <input type="number" id="editAccRateColor" min="0" step="0.5" />
+            </div>
+            <div class="field">
+              <label for="editAccRateDuplex">Duplex (&#8377;)</label>
+              <input type="number" id="editAccRateDuplex" min="0" step="0.5" />
+            </div>
+            <div class="field">
+              <label for="editAccPlanFee">Plan Fee (&#8377;)</label>
+              <input type="number" id="editAccPlanFee" min="0" step="1" />
+            </div>
+            <div class="field">
+              <label for="editAccPaidAmount">Paid Amount (&#8377;)</label>
+              <input type="number" id="editAccPaidAmount" min="0" step="1" />
+            </div>
+            <div class="field">
+              <label for="editAccCredits">Credits (&#8377;)</label>
+              <input type="number" id="editAccCredits" min="0" step="1" />
+            </div>
+          </div>
+
+          <!-- MOBILE QR PAGE FEATURE CONTROLS (/admin/users/:id) -->
+          <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+              <div>
+                <h4 style="margin:0; font-size:14px; font-weight:700;">Mobile QR Page Feature Controls</h4>
+                <p style="margin:2px 0 0; font-size:12px; color:var(--text-muted);">Enable or disable tools for this shop's QR portal in real time.</p>
+              </div>
+              <span class="live-sync-pill">Live Realtime Sync</span>
+            </div>
+            <div class="feature-grid-wrap">
+              <div>
+                <div class="feature-toggle-item">
+                  <span>ID Card A4 Layout</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="id_card_a4" checked /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item">
+                  <span>Passport Photo Maker</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="passport_photo" checked /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item">
+                  <span>Image to PDF</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="image_to_pdf" checked /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item">
+                  <span>Smart Document Enhancer (Magic B&amp;W)</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="smart_doc_enhancer" checked /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item" style="margin-bottom:0;">
+                  <span>Multi-Page Notes Saver (N-up)</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
+                </div>
+              </div>
+              <div>
+                <div style="font-size:11px; font-weight:700; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase;">Live Mobile Preview</div>
+                <div class="mobile-preview-frame">
+                  <div class="mobile-preview-top" id="adminUserPreviewShopName">Shop Portal</div>
+                  <div class="mobile-preview-body" id="adminUserMobilePreviewList"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="userDetailSaveFeedback" style="display:none; margin-top:10px; padding:8px 12px; border-radius:8px; font-size:13px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN ROUTE: /admin/dashboard (Head Admin Executive Landing) -->
+    <section id="tab-admin-dashboard" class="tab-panel">
+      <div class="full-view-header">
+        <div>
+          <h2 class="card-title" style="font-size:21px; margin:0;">Head Admin Executive Dashboard</h2>
+          <p class="card-sub" style="margin:2px 0 0;">Customer subscriptions, payment collections, upcoming balances, and renewal schedule.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn" id="btnRefreshAdminDashboard">Refresh Metrics</button>
+          <button type="button" class="btn btn-primary" data-route="/admin/users-shortcut" id="btnDashCreateUser">+ Manage Users</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid-5">
+        <div class="stat-card">
+          <div class="stat-label">Total Customers</div>
+          <div class="stat-value" id="admStatCustomers">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Active Shops</div>
+          <div class="stat-value" id="admStatActive" style="color:#16A34A;">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Payment Received</div>
+          <div class="stat-value" id="admStatPaid" style="color:#0284C7;">&#8377;0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Upcoming Balance</div>
+          <div class="stat-value" id="admStatUpcoming" style="color:#D97706;">&#8377;0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Expiring Soon (&le;7d)</div>
+          <div class="stat-value" id="admStatExpiring" style="color:#DC2626;">0</div>
+        </div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card">
+          <h3 class="card-title" style="margin:0 0 4px;">Revenue &amp; Balance Breakdown</h3>
+          <p class="card-sub" style="margin:0 0 12px;">Subscription collected vs print revenue vs upcoming receivable balance</p>
+          <canvas id="adminRevenueChart" width="520" height="220" style="width:100%; height:auto; display:block;"></canvas>
+        </div>
+        <div class="card">
+          <h3 class="card-title" style="margin:0 0 4px;">Subscription Validity Timeline</h3>
+          <p class="card-sub" style="margin:0 0 12px;">Live account health across active, expiring soon, expired, and suspended shops</p>
+          <canvas id="adminExpiryChart" width="520" height="220" style="width:100%; height:auto; display:block;"></canvas>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px; border-color:#FCD34D;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div>
+            <h3 class="card-title" style="margin:0;">Manual UPI Payment Confirmations &amp; Date Extensions</h3>
+            <p class="card-sub" style="margin:2px 0 0;">Shop users who paid manually via UPI submit confirmations here. Approve to extend expiry automatically.</p>
+          </div>
+          <span class="tag tag-warning" id="admRenewalPendingBadge">0 Pending</span>
+        </div>
+        <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Shop / User</th><th>Amount</th><th>UTR / Reference</th><th>Submitted</th><th>Status</th><th>Confirm &amp; Extend Date</th></tr>
+            </thead>
+            <tbody id="admRenewalRequestsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h3 class="card-title" style="margin:0 0 10px;">Subscriptions Expiring Soon &amp; Renewal Queue</h3>
+        <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Shop Name / User</th><th>Expiry Date</th><th>Time Left</th><th>Upcoming Balance</th><th>Status</th><th>Quick Action</th></tr>
+            </thead>
+            <tbody id="admExpiringTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin:0 0 10px;">All Customer Payments &amp; Subscription Balances</h3>
+        <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Shop Name / Login ID</th><th>Plan Fee</th><th>Paid Received</th><th>Upcoming Balance</th><th>Valid Until</th><th>Status</th><th>Manage</th></tr>
+            </thead>
+            <tbody id="admLedgerTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN ROUTE: /admin/broadcast -->
+    <section id="tab-broadcast" class="tab-panel">
+      <div class="full-view-header">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <button type="button" class="btn" data-nav-home>&larr; Back to Counter</button>
+          <div>
+            <h2 class="card-title" style="font-size:20px; margin:0;">Global Broadcast &amp; Live Terminals</h2>
+            <p class="card-sub" style="margin:0;">Monitor terminal heartbeat pings (&le;90s = Online) and push instant notices.</p>
+          </div>
+        </div>
+        <button type="button" class="btn" id="btnRefreshHeartbeats">Refresh Heartbeats</button>
+      </div>
+
+      <div class="full-view-grid">
+        <div class="card">
+          <h3 class="card-title" style="margin:0 0 12px;">Compose Global Notice</h3>
+          <div class="field">
+            <label for="broadcastTitle">Notice Title</label>
+            <input type="text" id="broadcastTitle" placeholder="e.g. Scheduled Maintenance at 10 PM" />
+          </div>
+          <div class="field">
+            <label for="broadcastScope">Target Scope</label>
+            <select id="broadcastScope">
+              <option value="all">All Connected Terminals</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="broadcastMsg">Notice Message</label>
+            <textarea id="broadcastMsg" rows="4" style="width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-family:inherit; font-size:13px;" placeholder="Enter message to display immediately across shop terminals..."></textarea>
+          </div>
+          <button type="button" class="btn btn-primary" id="btnSendBroadcast" style="width:100%;">Broadcast Notice Now</button>
+
+          <h4 style="margin:18px 0 8px; font-size:13px;">Recent Broadcasts</h4>
+          <div id="broadcastHistoryList" style="max-height:220px; overflow:auto; font-size:12px;"></div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+            <h3 class="card-title" style="margin:0;">Live Connected Terminals</h3>
+            <span class="live-sync-pill">30s Heartbeat Ping</span>
+          </div>
+          <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
+            <table class="data-table">
+              <thead>
+                <tr><th>Terminal ID</th><th>Shop Name</th><th>Local IP</th><th>Version</th><th>Queue</th><th>Last Ping</th><th>Status</th></tr>
+              </thead>
+              <tbody id="heartbeatsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN ROUTE: /support -->
+    <section id="tab-support" class="tab-panel">
+      <div class="full-view-header">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <button type="button" class="btn" data-nav-home>&larr; Back to Counter</button>
+          <div>
+            <h2 class="card-title" style="font-size:20px; margin:0;">Support Chat &amp; Issue Tracker</h2>
+            <p class="card-sub" style="margin:0;">Track conversations with unique Conversation IDs (<span class="mono">SK-SUP-YYYY-XXXX</span>).</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnNewSupportToggle">+ New Support Chat</button>
+      </div>
+
+      <div class="support-split">
+        <div class="card">
+          <div id="newTicketBox" style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:14px;">
+            <h4 style="margin:0 0 8px; font-size:13px;">Start New Support Request</h4>
+            <div class="field">
+              <label for="newTicketSubject">Subject</label>
+              <input type="text" id="newTicketSubject" placeholder="Briefly describe your issue" />
+            </div>
+            <div class="field">
+              <label for="newTicketMessage">Initial Message</label>
+              <textarea id="newTicketMessage" rows="3" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-family:inherit; font-size:13px;" placeholder="Explain what happened..."></textarea>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+              <label class="btn btn-sm" style="margin:0; cursor:pointer; display:inline-flex; align-items:center;">
+                Attach Screenshot
+                <input type="file" id="newTicketImageInput" accept="image/png,image/jpeg,image/webp" hidden />
+              </label>
+              <span id="newTicketImageStatus" style="font-size:11px; color:var(--text-muted);">No image attached</span>
+              <button type="button" class="btn btn-sm" id="btnClearNewTicketImg" style="display:none;">Remove</button>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnCreateSupportTicket" style="width:100%;">Create Support Ticket</button>
+          </div>
+
+          <h4 style="margin:0 0 8px; font-size:13px;">Your Conversations</h4>
+          <div id="userSupportList" style="max-height:360px; overflow:auto;"></div>
+        </div>
+
+        <div class="card">
+          <div id="userSupportEmpty" class="empty-state">Select a conversation or create a new support chat to start messaging Head Admin.</div>
+          <div id="userSupportChatWrap" style="display:none;">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:12px;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="mono" id="userTicketConvNo" style="font-weight:700; font-size:14px; color:#0284C7;">SK-SUP-2026-0001</span>
+                  <button type="button" class="btn btn-sm" id="btnCopyUserConvNo">Copy ID</button>
+                  <span class="tag" id="userTicketStatusTag">open</span>
+                </div>
+                <h3 id="userTicketSubjectTitle" style="margin:4px 0 0; font-size:16px;">Subject</h3>
+              </div>
+            </div>
+
+            <div id="userReconfirmBanner" class="reconfirm-banner">
+              <div style="font-size:13px; font-weight:600; color:#92400e;">
+                Head Admin has marked this issue as resolved. Please confirm if your problem is fixed:
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-success btn-sm" id="btnUserConfirmResolved">Confirm Resolved</button>
+                <button type="button" class="btn btn-sm" style="background:#D97706; color:#fff; border-color:#D97706;" id="btnUserReopenTicket">Still Have Issue (Reopen)</button>
+              </div>
+            </div>
+
+            <div id="userChatThread" class="chat-thread"></div>
+
+            <div id="userReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 10px; background:#F8FAFC; border:1px solid var(--border); border-radius:8px;">
+              <img id="userReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:4px;" />
+              <span style="font-size:12px; color:#334155; flex:1;">Screenshot ready to send</span>
+              <button type="button" class="btn btn-sm" id="btnClearUserReplyImg">Remove</button>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <label class="btn" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0;">
+                + Image
+                <input type="file" id="userChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />
+              </label>
+              <input type="text" id="userChatReplyInput" placeholder="Type a message or attach a screenshot..." style="flex:1;" />
+              <button type="button" class="btn btn-primary" id="btnSendUserChatReply">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FULL-SCREEN ROUTE: /admin/support -->
+    <section id="tab-admin-support" class="tab-panel">
+      <div class="full-view-header">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <button type="button" class="btn" data-nav-home>&larr; Back to Counter</button>
+          <div>
+            <h2 class="card-title" style="font-size:20px; margin:0;">Head Admin Support Inbox</h2>
+            <p class="card-sub" style="margin:0;">Manage incoming shop support requests, reply live, and request resolution reconfirmation.</p>
+          </div>
+        </div>
+        <button type="button" class="btn" id="btnRefreshAdminInbox">Refresh Inbox</button>
+      </div>
+
+      <!-- Inbox Table View -->
+      <div id="adminInboxTableView" class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+          <input type="text" id="adminSupportSearch" placeholder="Search by Conversation ID (SK-SUP-...), Shop Name, or Login ID..." style="max-width:380px;" />
+          <div class="filter-pills" id="adminSupportFilterPills">
+            <button type="button" class="filter-pill active" data-filter-status="all">All</button>
+            <button type="button" class="filter-pill" data-filter-status="open">Open</button>
+            <button type="button" class="filter-pill" data-filter-status="awaiting_reconfirm">Awaiting Reconfirm</button>
+            <button type="button" class="filter-pill" data-filter-status="reopened">Reopened</button>
+            <button type="button" class="filter-pill" data-filter-status="resolved">Resolved</button>
+          </div>
+        </div>
+        <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Conversation ID</th><th>Shop Name / User</th><th>Subject &amp; Last Message</th><th>Status</th><th>Last Updated</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminSupportTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Ticket Detail Chat View (/admin/support/:id) -->
+      <div id="adminSupportDetailView" class="card" style="display:none;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); margin-bottom:14px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <button type="button" class="btn btn-sm" id="btnBackToAdminInbox">&larr; Back to Inbox</button>
+            <div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="mono" id="adminDetailConvNo" style="font-weight:700; font-size:15px; color:#0284C7;">SK-SUP-2026-0001</span>
+                <button type="button" class="btn btn-sm" id="btnCopyAdminConvNo">Copy ID</button>
+                <span class="tag" id="adminDetailStatusTag">open</span>
+              </div>
+              <div style="font-size:13px; color:var(--text-muted); margin-top:2px;">
+                <strong id="adminDetailShopUser" style="color:#0F172A;">Shop</strong> &bull; <span id="adminDetailSubject">Subject</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-success" id="btnAdminRequestReconfirm">Resolve &amp; Request Reconfirmation</button>
+        </div>
+
+        <div id="adminChatThread" class="chat-thread"></div>
+
+        <div id="adminReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 10px; background:#F8FAFC; border:1px solid var(--border); border-radius:8px;">
+          <img id="adminReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:4px;" />
+          <span style="font-size:12px; color:#334155; flex:1;">Screenshot ready to send</span>
+          <button type="button" class="btn btn-sm" id="btnClearAdminReplyImg">Remove</button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <label class="btn" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0;">
+            + Image
+            <input type="file" id="adminChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <input type="text" id="adminChatReplyInput" placeholder="Write a response or attach screenshot..." style="flex:1;" />
+          <button type="button" class="btn btn-primary" id="btnSendAdminChatReply">Send Reply</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PREMIUM SUBSCRIPTION EXPIRED GATE MODAL -->
+  <div id="premiumExpiredModal" class="modal-backdrop" style="background:rgba(15,23,42,0.92); z-index:300;">
+    <div class="modal-card" style="max-width:520px; border:2px solid #F59E0B;">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+        <div style="width:44px; height:44px; border-radius:10px; background:#FEF3C7; color:#D97706; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:800;">!</div>
+        <div>
+          <h2 class="card-title" style="margin:0; color:#B45309; font-size:19px;">Account Premium Expired</h2>
+          <p class="card-sub" style="margin:2px 0 0;">Please renew your subscription to regain access to your terminal.</p>
+        </div>
+      </div>
+
+      <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:14px; font-size:13px;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Shop Account:</span><strong id="expShopName">-</strong></div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Login ID:</span><span class="mono" id="expUsername">-</span></div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Expired On:</span><span class="mono" style="color:#DC2626;" id="expValidUntil">-</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Renewal Plan:</span><strong id="expPlanSummary" style="color:#0284C7;">&#8377;499 / 30 days</strong></div>
+      </div>
+
+      <div id="expRazorpaySection" style="display:none; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:10px; padding:12px; margin-bottom:14px;">
+        <div style="font-size:13px; font-weight:700; color:#1D4ED8; margin-bottom:4px;">Instant Online Renewal (Razorpay)</div>
+        <p style="margin:0 0 10px; font-size:12px; color:#334155;">Pay the subscription fee online to extend validity automatically and unlock your workspace right away.</p>
+        <button type="button" class="btn btn-primary" id="btnPaySubscriptionRzp" style="width:100%;">Pay &amp; Renew Now</button>
+      </div>
+
+      <div id="expContactSection" style="background:#FFFBEB; border:1px solid #FDE68A; border-radius:10px; padding:12px; margin-bottom:14px; font-size:13px;">
+        <div style="font-weight:700; color:#92400E; margin-bottom:6px;">Manual Renewal via Head Admin / UPI Payment</div>
+        <p id="expAdminNote" style="margin:0 0 8px; font-size:12px; color:#78350F;">Pay using the UPI ID / QR or contact Head Admin below, then send confirmation.</p>
+        <div style="display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; margin-bottom:10px;">
+          <div id="expUpiQrBox" style="display:none; background:#fff; padding:6px; border:1px solid #FDE68A; border-radius:8px; text-align:center;">
+            <img id="expUpiQrImg" alt="UPI Payment QR" style="width:110px; height:110px; display:block;" />
+            <div style="font-size:10px; font-weight:700; color:#92400E; margin-top:2px;">Scan &amp; Pay UPI</div>
+          </div>
+          <div id="expAdminContactRows" style="display:grid; gap:4px; font-size:12px; color:#0F172A; flex:1;"></div>
+        </div>
+        <div style="border-top:1px solid #FDE68A; padding-top:10px;">
+          <div style="font-size:12px; font-weight:700; color:#92400E; margin-bottom:6px;">Already Paid Manually? Confirm for Head Admin Approval:</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="expUtrInput" placeholder="Enter UPI UTR / Transaction ID (e.g. 4123...)" style="flex:1; min-width:190px; padding:8px 10px; border:1px solid #FCD34D; border-radius:8px; font-size:12px; background:#fff;" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnExpSubmitManualConfirm">I Have Paid &mdash; Confirm</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="expFeedbackMsg" style="display:none; font-size:12px; padding:8px 10px; border-radius:6px; margin-bottom:12px;"></div>
+
+      <div class="btn-row" style="justify-content:space-between;">
+        <button type="button" class="btn" id="btnExpBackToLogin">Back to Sign In</button>
+        <button type="button" class="btn btn-success" id="btnExpCheckStatus">Check Activation / Retry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUICK SHORTCUTS LAUNCHER MODAL -->
+  <div id="shortcutsModal" class="modal-backdrop" style="z-index:240;">
+    <div class="modal-card" style="max-width:680px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <div>
+          <h2 class="card-title" style="margin:0;">Quick Navigation &amp; Shortcuts</h2>
+          <p class="card-sub" style="margin:2px 0 0;">Jump directly to any workspace section or use keyboard shortcuts.</p>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnCloseShortcuts">Close</button>
+      </div>
+      <div class="shortcuts-grid" id="modalShortcutsGrid"></div>
+    </div>
+  </div>
+
+  <!-- RESET QR CODE WARNING MODAL -->
+  <div id="resetQrConfirmModal" class="modal-backdrop" style="z-index:250;">
+    <div class="modal-card" style="max-width:480px;">
+      <h2 class="card-title" style="color:#dc2626; margin:0 0 10px;">Reset Shop QR Code?</h2>
+      <p id="resetQrWarningText" style="font-size:14px; line-height:1.55; color:#0F172A; background:#fef2f2; border:1px solid #fecaca; padding:12px 14px; border-radius:10px; margin:0 0 16px;">
+        Warning: You are about to reset your shop QR code. If you reset it, your old QR code will stop working immediately. You will need to download the new QR code and replace the printed/displayed QR at your shop to receive print commands.
+      </p>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button type="button" class="btn" id="btnCancelResetQr">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmResetQr">Confirm Reset QR Code</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DESKTOP ID CARD CROPPER MODAL -->
+  <div id="idCropModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:520px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 class="card-title" id="idCropTitle" style="margin:0;">Crop ID Card Side</h2>
+        <button type="button" class="btn btn-sm" id="btnCancelIdCrop">Cancel</button>
+      </div>
+      <div style="background:#0f172a; border-radius:8px; overflow:hidden; display:flex; justify-content:center; margin-bottom:10px;">
+        <canvas id="deskIdCropCanvas" style="max-width:100%; max-height:360px; cursor:crosshair;"></canvas>
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px;">
+        <button type="button" class="btn" id="btnRotateDeskIdCrop">Rotate 90&deg;</button>
+        <button type="button" class="btn btn-primary" id="btnApplyDeskIdCrop">Crop &amp; Submit Side</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PREVIEW MODAL -->
+  <div id="previewModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:760px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+        <h2 class="card-title" id="previewTitle" style="margin:0;">Document Preview</h2>
+        <button class="btn" id="btnClosePreview">Close</button>
+      </div>
+      <div id="previewBody" style="max-height:70vh; overflow:auto; background:#f1f5f9; border-radius:12px; padding:12px; text-align:center;"></div>
+    </div>
+  </div>
+
+  <!-- SETUP WIZARD MODAL -->
+  <div id="setupModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2 class="card-title" style="font-size:18px;">StudyKart — Printer Setup</h2>
+      <p class="card-sub">Choose how your printer is connected to this computer before starting.</p>
+
+      <div class="mode-grid">
+        <button type="button" class="mode-option selected" data-mode="usb" id="optModeUsb">
+          <h4>USB Cable Printer</h4>
+          <p>Printer connected directly to your laptop via USB (e.g. Epson, HP, Canon USB001).</p>
+        </button>
+        <button type="button" class="mode-option" data-mode="lan" id="optModeLan">
+          <h4>LAN / Wi-Fi Printer</h4>
+          <p>Shared network printer connected via router or Ethernet/Wi-Fi IP.</p>
+        </button>
+      </div>
+
+      <div class="field">
+        <label for="wizardPrinterSelect">Default Printer for Auto-Print</label>
+        <select id="wizardPrinterSelect">
+          <option value="">Detecting printers...</option>
+        </select>
+      </div>
+
+      <div class="toggle-row" style="margin-bottom:16px;">
+        <div>
+          <div>Zero-Click Auto-Print on QR Upload</div>
+          <div style="font-size:11px; color:var(--text-muted); font-weight:400;">
+            Automatically verify customer files &amp; print immediately without admin clicking Print.
+          </div>
+        </div>
+        <input type="checkbox" id="wizardAutoPrintCheck" checked />
+      </div>
+
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn" id="btnCancelSetup">Close</button>
+        <button class="btn btn-primary" id="btnSaveSetup">Save &amp; Activate Mode</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>
