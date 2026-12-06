@@ -1647,6 +1647,16 @@ function createPrintServer({
 
     const colorFilter = job.colorMode === 'bw' ? 'filter: grayscale(100%);' : '';
     const isPdf = job.mimeType === 'application/pdf';
+    const isLandscape = job.orientation === 'landscape';
+    const pageCssSize = job.paperSize === '4x6' ? '4in 6in' : job.paperSize || 'A4';
+    const sheetAspect =
+      job.paperSize === '4x6'
+        ? isLandscape
+          ? '6 / 4'
+          : '4 / 6'
+        : isLandscape
+        ? '297 / 210'
+        : '210 / 297';
 
     if (!isPdf) {
       const marginMm = Math.max(0, Math.min(20, Number(job.pageMarginMm ?? 0)));
@@ -1655,17 +1665,22 @@ function createPrintServer({
 <head>
   <meta charset="UTF-8" />
   <style>
-    @page { margin: ${marginMm}mm; }
+    @page { size: ${pageCssSize} ${isLandscape ? 'landscape' : 'portrait'}; margin: ${marginMm}mm; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #fff; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+    .orient-pill { display: none; }
+    .sheet-frame { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
     @media screen {
-      body { padding: ${marginMm}mm; background: ${marginMm > 0 ? '#f1f5f9' : '#fff'}; }
+      html, body { height: auto; min-height: 100%; background: #e2e8f0; flex-direction: column; padding: 12px 0; }
+      .orient-pill { display: inline-block; font: 700 11px/1.2 Inter, sans-serif; color: #0369a1; background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 999px; padding: 4px 10px; margin-bottom: 10px; }
+      .sheet-frame { width: min(92vw, ${isLandscape ? '760px' : '500px'}); aspect-ratio: ${sheetAspect}; background: ${marginMm > 0 ? '#fffbeb' : '#fff'}; padding: ${marginMm}mm; box-sizing: border-box; border-radius: 4px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14); border: 1px solid #cbd5e1; }
       img { outline: ${marginMm > 0 ? '1px dashed #0284c7' : 'none'}; background: #fff; }
     }
-    img { width: 100%; height: 100%; max-width: 100%; max-height: 100vh; object-fit: contain; ${colorFilter} }
+    img { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; ${colorFilter} }
   </style>
 </head>
 <body>
-  <img id="docImg" src="/api/jobs/${job.id}/file" />
+  <div class="orient-pill">${isLandscape ? 'Landscape' : 'Portrait'} &bull; ${job.paperSize || 'A4'} &bull; ${marginMm <= 0 ? 'No Margin (Nano)' : marginMm + 'mm Margin'}</div>
+  <div class="sheet-frame"><img id="docImg" src="/api/jobs/${job.id}/file" /></div>
   <script>
     window.__PRINT_READY__ = false;
     const img = document.getElementById('docImg');
@@ -1683,20 +1698,22 @@ function createPrintServer({
 <head>
   <meta charset="UTF-8" />
   <style>
-    @page { margin: ${pdfMarginMm}mm; }
+    @page { size: ${pageCssSize} ${isLandscape ? 'landscape' : 'portrait'}; margin: ${pdfMarginMm}mm; }
     html, body { margin: 0; padding: 0; background: #fff; }
+    .orient-pill { display: none; }
     #pages { margin: 0; padding: 0; }
     @media screen {
-      body { background: ${pdfMarginMm > 0 ? '#f1f5f9' : '#fff'}; }
-      #pages { padding: ${pdfMarginMm}mm; box-sizing: border-box; }
-      canvas { outline: ${pdfMarginMm > 0 ? '1px dashed #0284c7' : 'none'}; margin-bottom: 8px; }
+      body { background: #e2e8f0; text-align: center; padding: 12px 0; }
+      .orient-pill { display: inline-block; font: 700 11px/1.2 Inter, sans-serif; color: #0369a1; background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 999px; padding: 4px 10px; margin-bottom: 10px; }
+      .pdf-sheet { width: min(92vw, ${isLandscape ? '760px' : '520px'}); aspect-ratio: ${sheetAspect}; margin: 0 auto 12px; background: ${pdfMarginMm > 0 ? '#fffbeb' : '#fff'}; padding: ${pdfMarginMm}mm; box-sizing: border-box; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14); border: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: center; }
+      canvas { width: auto !important; height: auto !important; max-width: 100%; max-height: 100%; object-fit: contain; outline: ${pdfMarginMm > 0 ? '1px dashed #0284c7' : 'none'}; }
     }
-    @media print { #pages { padding: 0 !important; } canvas { margin-bottom: 0 !important; outline: none !important; } }
-    canvas { display: block; width: 100%; height: auto; page-break-after: always; ${colorFilter} }
-    canvas:last-child { page-break-after: auto; }
+    @media print { .pdf-sheet { padding: 0 !important; box-shadow: none !important; border: none !important; margin: 0 !important; aspect-ratio: auto !important; width: 100% !important; page-break-after: always; } .pdf-sheet:last-child { page-break-after: auto; } canvas { outline: none !important; } }
+    canvas { display: block; width: 100%; height: auto; ${colorFilter} }
   </style>
 </head>
 <body>
+  <div class="orient-pill">${isLandscape ? 'Landscape' : 'Portrait'} &bull; ${job.paperSize || 'A4'} &bull; ${pdfMarginMm <= 0 ? 'No Margin (Nano)' : pdfMarginMm + 'mm Margin'}</div>
   <div id="pages"></div>
   <script type="module">
     import * as pdfjsLib from '/assets/pdfjs/pdf.min.mjs';
@@ -1742,7 +1759,10 @@ function createPrintServer({
           canvas.width = 0;
           canvas.height = 0;
         } else {
-          container.appendChild(canvas);
+          const wrap = document.createElement('div');
+          wrap.className = 'pdf-sheet';
+          wrap.appendChild(canvas);
+          container.appendChild(wrap);
         }
         window.__RENDER_DONE_COUNT__++;
       }

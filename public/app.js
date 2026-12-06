@@ -1819,11 +1819,24 @@ function renderQueue() {
 
     card.querySelectorAll('.job-opt').forEach((el) => {
       el.addEventListener('change', async () => {
-        await apiFetch(`/api/jobs/${el.dataset.id}`, {
+        const res = await apiFetch(`/api/jobs/${el.dataset.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ [el.dataset.field]: el.value }),
         });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.job) {
+            const idx = state.jobs.findIndex((j) => j.id === data.job.id);
+            if (idx !== -1) state.jobs[idx] = data.job;
+            const prevModal = document.getElementById('previewModal');
+            const prevIframe = document.querySelector('#previewBody iframe');
+            if (prevModal?.classList.contains('open') && prevIframe && prevIframe.src.includes(`/api/jobs/${data.job.id}/print-view`)) {
+              document.getElementById('previewTitle').textContent = `Preview: ${data.job.originalName} (${data.job.orientation === 'landscape' ? 'Landscape' : 'Portrait'} • ${data.job.paperSize})`;
+              prevIframe.src = `/api/jobs/${data.job.id}/print-view?ts=${Date.now()}`;
+            }
+          }
+        }
       });
     });
 
@@ -1845,8 +1858,8 @@ async function handleJobAction(action, id) {
   }
 
   if (action === 'preview') {
-    document.getElementById('previewTitle').textContent = `Preview: ${job.originalName}`;
-    document.getElementById('previewBody').innerHTML = `<iframe src="/api/jobs/${job.id}/print-view" style="width:100%; height:62vh; border:none; background:#fff; border-radius:8px;"></iframe>`;
+    document.getElementById('previewTitle').textContent = `Preview: ${job.originalName} (${job.orientation === 'landscape' ? 'Landscape' : 'Portrait'} • ${job.paperSize})`;
+    document.getElementById('previewBody').innerHTML = `<iframe src="/api/jobs/${job.id}/print-view?ts=${Date.now()}" style="width:100%; height:64vh; border:none; background:#e2e8f0; border-radius:8px;"></iframe>`;
     document.getElementById('previewModal').classList.add('open');
     return;
   }
@@ -2460,21 +2473,25 @@ document.getElementById('compressQuality').addEventListener('input', (e) => {
   document.getElementById('qualityVal').textContent = `${e.target.value}%`;
 });
 
-function renderDeskMarginPreview(marginMm) {
+function renderDeskMarginPreview(marginMm, orientation) {
   const box = document.getElementById('deskPdfMarginPreview');
   if (!box) return;
   const m = Math.max(0, Math.min(20, parseFloat(marginMm) || 0));
+  const isLand = (orientation || document.getElementById('pdfOrientation')?.value) === 'landscape';
   const padPx = m <= 0 ? 0 : Math.min(12, Math.max(3, Math.round(m * 0.95)));
-  const printW = Math.round(210 - 2 * m);
-  const printH = Math.round(297 - 2 * m);
+  const printW = Math.round((isLand ? 297 : 210) - 2 * m);
+  const printH = Math.round((isLand ? 210 : 297) - 2 * m);
+  const sheetW = isLand ? 68 : 48;
+  const sheetH = isLand ? 48 : 68;
+  const orientLabel = isLand ? 'Landscape' : 'Portrait';
   const label = m <= 0
-    ? '<span style="display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">No Margin (Nano Full-Bleed)</span><div style="font-size:11.5px;color:#334155;">Document fills the entire A4 sheet (<strong>210 &times; 297 mm</strong>) with zero outer margin added.</div>'
-    : `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">${m}mm Margin Selected</span><div style="font-size:11.5px;color:#334155;">Skips <strong>${m}mm</strong> on Top/Right/Left/Bottom. Printable area: <strong>${printW} &times; ${printH} mm</strong>.</div>`;
+    ? `<span style="display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">No Margin (${orientLabel} Full A4)</span><div style="font-size:11.5px;color:#334155;">Document fills the entire ${orientLabel} A4 sheet (<strong>${isLand ? '297 &times; 210' : '210 &times; 297'} mm</strong>) with zero outer margin added.</div>`
+    : `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">${m}mm Margin (${orientLabel})</span><div style="font-size:11.5px;color:#334155;">Skips <strong>${m}mm</strong> on Top/Right/Left/Bottom. Printable area: <strong>${printW} &times; ${printH} mm</strong>.</div>`;
   box.innerHTML = `
     <div style="display:flex;align-items:center;gap:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;">
-      <div style="width:48px;height:68px;flex-shrink:0;background:${m > 0 ? '#fef3c7' : '#e0f2fe'};border:1.5px solid ${m > 0 ? '#f59e0b' : '#0284c7'};border-radius:4px;padding:${padPx}px;box-sizing:border-box;display:flex;">
+      <div style="width:${sheetW}px;height:${sheetH}px;flex-shrink:0;background:${m > 0 ? '#fef3c7' : '#e0f2fe'};border:1.5px solid ${m > 0 ? '#f59e0b' : '#0284c7'};border-radius:4px;padding:${padPx}px;box-sizing:border-box;display:flex;transition:all 0.15s ease;">
         <div style="flex:1;background:${m > 0 ? '#dbeafe' : '#0284c7'};border:1px dashed ${m > 0 ? '#0284c7' : '#ffffff'};border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:${m > 0 ? '#0369a1' : '#ffffff'};text-align:center;line-height:1.1;">
-          ${m <= 0 ? 'FULL<br/>A4' : 'PRINT'}
+          ${m <= 0 ? (isLand ? 'LAND<br/>A4' : 'FULL<br/>A4') : 'PRINT'}
         </div>
       </div>
       <div style="flex:1;min-width:0;">${label}</div>
@@ -2482,6 +2499,7 @@ function renderDeskMarginPreview(marginMm) {
   `;
 }
 document.getElementById('pdfMarginMm')?.addEventListener('change', (e) => renderDeskMarginPreview(e.target.value));
+document.getElementById('pdfOrientation')?.addEventListener('change', () => renderDeskMarginPreview(document.getElementById('pdfMarginMm')?.value || '0'));
 renderDeskMarginPreview(document.getElementById('pdfMarginMm')?.value || '0');
 
 document.getElementById('pdfImagesInput').addEventListener('change', (e) => {
@@ -2534,17 +2552,20 @@ async function buildCompressedPdfBytes() {
     const jpgBytes = await fetch(jpgDataUrl).then((r) => r.arrayBuffer());
     const embedded = await pdfDoc.embedJpg(jpgBytes);
 
-    const page = pdfDoc.addPage([595.28, 841.89]);
+    const isLand = document.getElementById('pdfOrientation')?.value === 'landscape';
+    const pgW = isLand ? 841.89 : 595.28;
+    const pgH = isLand ? 595.28 : 841.89;
+    const page = pdfDoc.addPage([pgW, pgH]);
     const marginMm = Math.max(0, Math.min(20, parseFloat(document.getElementById('pdfMarginMm')?.value || '0')));
     const margin = (marginMm / 25.4) * 72;
-    const availW = 595.28 - margin * 2;
-    const availH = 841.89 - margin * 2;
+    const availW = pgW - margin * 2;
+    const availH = pgH - margin * 2;
     const ratio = Math.min(availW / embedded.width, availH / embedded.height);
     const drawW = embedded.width * ratio;
     const drawH = embedded.height * ratio;
     page.drawImage(embedded, {
-      x: (595.28 - drawW) / 2,
-      y: (841.89 - drawH) / 2,
+      x: (pgW - drawW) / 2,
+      y: (pgH - drawH) / 2,
       width: drawW,
       height: drawH,
     });
@@ -2569,9 +2590,10 @@ document.getElementById('btnSendPdfQueue').addEventListener('click', async () =>
   const copies = document.getElementById('pdfCopies').value;
   const colorMode = document.getElementById('pdfColorMode').value;
   const paperSize = document.getElementById('pdfPaperSize').value;
+  const orientation = document.getElementById('pdfOrientation')?.value || 'portrait';
   const pageMarginMm = document.getElementById('pdfMarginMm')?.value || '0';
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies, { pageMarginMm });
+  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies, { pageMarginMm, orientation });
 });
 
 // --- Terminal Heartbeat, Global Broadcasts & Support Chat ---

@@ -326,14 +326,23 @@
               </select>
             </div>
           </div>
-          <div class="field">
-            <label for="pdfPaperSize">Paper Size</label>
-            <select id="pdfPaperSize">
-              <option value="A4">A4</option>
-              <option value="Letter">Letter</option>
-              <option value="Legal">Legal</option>
-              <option value="A5">A5</option>
-            </select>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="pdfPaperSize">Paper Size</label>
+              <select id="pdfPaperSize">
+                <option value="A4">A4</option>
+                <option value="Letter">Letter</option>
+                <option value="Legal">Legal</option>
+                <option value="A5">A5</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pdfOrientation">Orientation</label>
+              <select id="pdfOrientation">
+                <option value="portrait" selected>Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
           </div>
           <div class="field">
             <label for="pdfMarginMm">Page Margin / Border</label>

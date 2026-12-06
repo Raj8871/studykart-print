@@ -232,7 +232,7 @@ async function runTests() {
     assert.strictEqual(imgPrintView.status, 200);
     const imgHtml = await imgPrintView.text();
     assert.ok(imgHtml.includes('__PRINT_READY__'));
-    assert.ok(imgHtml.includes('@page { margin: 0mm; }'));
+    assert.ok(imgHtml.includes('margin: 0mm;'));
     assert.ok(imgHtml.includes(`/api/jobs/${job.id}/file`));
 
     // 6. Valid PDF upload & PDF.js print-view
@@ -994,7 +994,7 @@ async function runTests() {
     );
     assert.strictEqual(internalPrintView.status, 200, 'Electron internal print view with internalPrintKey must succeed for shop-owned jobs');
     const internalHtml = await internalPrintView.text();
-    assert.ok(internalHtml.includes('@page { margin: 8mm; }') && internalHtml.includes("toDataURL('image/jpeg'"));
+    assert.ok(internalHtml.includes('size: A4 portrait; margin: 8mm;') && internalHtml.includes("toDataURL('image/jpeg'"));
 
     const patchMarginRes = await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}`, {
       method: 'PATCH',
@@ -1006,9 +1006,31 @@ async function runTests() {
     const zeroMarginView = await (
       await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}/print-view?internalKey=${encodeURIComponent(server.internalPrintKey)}`)
     ).text();
-    assert.ok(zeroMarginView.includes('@page { margin: 0mm; }'));
+    assert.ok(zeroMarginView.includes('@page { margin: 0mm; }') || zeroMarginView.includes('margin: 0mm;'));
 
-    // 9. Native Windows PrintDocument spooler test (Zero/Nano Margin 0mm + Custom 8mm Margin using Microsoft Print to PDF)
+    // Landscape Orientation Support (Print View CSS + Desktop/Mobile Previews + Auto-Print + Windows Spooler)
+    const mainJsSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const latestIndexHtmlSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const latestMobHtmlSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'upload.html'), 'utf8');
+    assert.ok(mainJsSrc.includes("orientation: job.orientation || 'portrait'"), 'handleVerifiedUpload must forward job orientation');
+    assert.ok(mainJsSrc.includes('landscape: dialogLandscape'), 'Print dialog must pass landscape orientation');
+    assert.ok(winPrinterSrc.includes('QueryPageSettings') && winPrinterSrc.includes('Rotate90FlipNone'), 'Windows spooler must lock Landscape on QueryPageSettings & guard stubborn drivers');
+    assert.ok(latestIndexHtmlSrc.includes('id="pdfOrientation"'), 'Desktop Image-to-PDF must include Orientation select');
+    assert.ok(latestMobHtmlSrc.includes('id="mPdfOrient"') && latestMobHtmlSrc.includes("isLand ? '297 / 210'"), 'Mobile portal must render landscape preview sheet ratios');
+
+    const patchLandRes = await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${subVerifyData.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orientation: 'landscape' }),
+    });
+    assert.strictEqual(patchLandRes.status, 200);
+    assert.strictEqual((await patchLandRes.json()).job.orientation, 'landscape');
+    const landPrintView = await (
+      await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}/print-view?internalKey=${encodeURIComponent(server.internalPrintKey)}`)
+    ).text();
+    assert.ok(landPrintView.includes('size: A4 landscape;') && landPrintView.includes('aspect-ratio: 297 / 210;'), 'Print-view preview and @page must use A4 landscape');
+
+    // 9. Native Windows PrintDocument spooler test (Zero/Nano Margin 0mm + Custom 8mm Margin + Landscape using Microsoft Print to PDF)
     if (process.platform === 'win32') {
       const tinyPng = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
@@ -1017,6 +1039,7 @@ async function runTests() {
       const testImgPath = path.join(tempDir, 'spool-test.png');
       const testOutPdf = path.join(tempDir, 'spool-out.pdf');
       const testOutPdf8 = path.join(tempDir, 'spool-out-8mm.pdf');
+      const testOutPdfLand = path.join(tempDir, 'spool-out-landscape.pdf');
       fs.writeFileSync(testImgPath, tinyPng);
 
       const spoolRes = await printImagesToWindowsPrinter({
@@ -1042,6 +1065,19 @@ async function runTests() {
       });
       assert.strictEqual(spoolRes8.success, true, `Spooler 8mm failed: ${spoolRes8.error}`);
       assert.ok(fs.existsSync(testOutPdf8) && fs.statSync(testOutPdf8).size > 0);
+
+      const spoolResLand = await printImagesToWindowsPrinter({
+        imagePaths: [testImgPath],
+        printerName: 'Microsoft Print to PDF',
+        copies: 1,
+        colorMode: 'color',
+        paperSize: 'A4',
+        orientation: 'landscape',
+        pageMarginMm: 0,
+        printToFilePath: testOutPdfLand,
+      });
+      assert.strictEqual(spoolResLand.success, true, `Spooler landscape failed: ${spoolResLand.error}`);
+      assert.ok(fs.existsSync(testOutPdfLand) && fs.statSync(testOutPdfLand).size > 0);
     }
 
     console.log('All Study Card Print tests passed!');

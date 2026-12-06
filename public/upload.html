@@ -661,14 +661,21 @@
             </select>
           </div>
           <div class="field">
-            <label for="mPdfMarginMm">Page Margin</label>
-            <select id="mPdfMarginMm">
-              <option value="0" selected>No Margin (Full A4 Sheet - Nano Margin)</option>
-              <option value="4">Slim (4mm)</option>
-              <option value="8">Standard (8mm)</option>
-              <option value="12">Wide (12mm)</option>
+            <label for="mPdfOrient">Orientation</label>
+            <select id="mPdfOrient">
+              <option value="portrait" selected>Portrait</option>
+              <option value="landscape">Landscape</option>
             </select>
           </div>
+        </div>
+        <div class="field">
+          <label for="mPdfMarginMm">Page Margin</label>
+          <select id="mPdfMarginMm">
+            <option value="0" selected>No Margin (Full A4 Sheet - Nano Margin)</option>
+            <option value="4">Slim (4mm)</option>
+            <option value="8">Standard (8mm)</option>
+            <option value="12">Wide (12mm)</option>
+          </select>
         </div>
         <div id="mPdfMarginPreview" style="margin-bottom:12px;"></div>
         <div class="price-bar" id="pdfPriceBar">
@@ -1116,21 +1123,25 @@
       document.getElementById(id).addEventListener('change', updatePricePreviews);
       document.getElementById(id).addEventListener('input', updatePricePreviews);
     });
-    function renderLiveMarginPreview(marginMm, containerId) {
+    function renderLiveMarginPreview(marginMm, containerId, orientSelectId = 'orientation') {
       const box = document.getElementById(containerId);
       if (!box) return;
       const m = Math.max(0, Math.min(20, parseFloat(marginMm) || 0));
+      const isLand = document.getElementById(orientSelectId)?.value === 'landscape';
       const padPx = m <= 0 ? 0 : Math.min(12, Math.max(3, Math.round(m * 0.95)));
-      const printW = Math.round(210 - 2 * m);
-      const printH = Math.round(297 - 2 * m);
+      const printW = Math.round((isLand ? 297 : 210) - 2 * m);
+      const printH = Math.round((isLand ? 210 : 297) - 2 * m);
+      const sheetW = isLand ? 72 : 52;
+      const sheetH = isLand ? 50 : 72;
+      const orientText = isLand ? 'Landscape' : 'Portrait';
       const statusHtml = m <= 0
-        ? '<span style="display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">No Margin (Nano Edge-to-Edge)</span><div style="font-size:11.5px;color:#334155;line-height:1.35;">No blank border added. Prints full-page across entire A4 sheet (<strong>210 &times; 297 mm</strong>).</div>'
-        : `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">${m}mm Margin Active</span><div style="font-size:11.5px;color:#334155;line-height:1.35;">Leaves <strong>${m}mm</strong> clear space on Top/Left/Right/Bottom. Printable content area: <strong>${printW} &times; ${printH} mm</strong>.</div>`;
+        ? `<span style="display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">No Margin (${orientText} Nano Fit)</span><div style="font-size:11.5px;color:#334155;line-height:1.35;">No blank border added. Prints full-page across entire ${orientText} A4 sheet (<strong>${isLand ? '297 &times; 210' : '210 &times; 297'} mm</strong>).</div>`
+        : `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">${m}mm Margin (${orientText})</span><div style="font-size:11.5px;color:#334155;line-height:1.35;">Leaves <strong>${m}mm</strong> clear space on Top/Left/Right/Bottom. Printable area: <strong>${printW} &times; ${printH} mm</strong>.</div>`;
       box.innerHTML = `
         <div style="display:flex;align-items:center;gap:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;">
-          <div title="A4 Printable Area Preview" style="width:52px;height:72px;flex-shrink:0;background:${m > 0 ? '#fef3c7' : '#e0f2fe'};border:1.5px solid ${m > 0 ? '#f59e0b' : '#0284c7'};border-radius:4px;padding:${padPx}px;box-sizing:border-box;display:flex;align-items:stretch;justify-content:stretch;">
+          <div title="A4 Printable Area Preview" style="width:${sheetW}px;height:${sheetH}px;flex-shrink:0;background:${m > 0 ? '#fef3c7' : '#e0f2fe'};border:1.5px solid ${m > 0 ? '#f59e0b' : '#0284c7'};border-radius:4px;padding:${padPx}px;box-sizing:border-box;display:flex;align-items:stretch;justify-content:stretch;transition:all 0.15s ease;">
             <div style="flex:1;background:${m > 0 ? '#dbeafe' : '#0284c7'};border:1px dashed ${m > 0 ? '#0284c7' : '#ffffff'};border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8.5px;font-weight:800;color:${m > 0 ? '#0369a1' : '#ffffff'};text-align:center;line-height:1.1;">
-              ${m <= 0 ? 'FULL<br/>A4' : 'PRINT'}
+              ${m <= 0 ? (isLand ? 'LAND<br/>A4' : 'FULL<br/>A4') : 'PRINT'}
             </div>
           </div>
           <div style="flex:1;min-width:0;">${statusHtml}</div>
@@ -1140,25 +1151,41 @@
 
     function refreshSendFilePdfPreviewFilter() {
       const isBw = document.getElementById('colorMode').value === 'bw';
+      const isLand = document.getElementById('orientation')?.value === 'landscape';
       const m = Math.max(0, Math.min(20, parseFloat(document.getElementById('fMarginMm')?.value || '0')));
       const pad = m <= 0 ? '0px' : `${Math.min(12, Math.round(m * 1.1))}px`;
+      const cropWrap = document.querySelector('#cropBox .crop-canvas-wrap');
+      if (cropWrap) {
+        cropWrap.style.aspectRatio = isLand ? '297 / 210' : '';
+        cropWrap.style.display = 'flex';
+        cropWrap.style.alignItems = 'center';
+        cropWrap.style.justifyContent = 'center';
+      }
       document.querySelectorAll('#pdfPageList canvas').forEach((cv) => {
         cv.style.filter = isBw ? 'grayscale(100%) contrast(1.08)' : 'none';
         cv.style.padding = pad;
         cv.style.boxSizing = 'border-box';
         cv.style.background = m > 0 ? '#fffbeb' : '#ffffff';
         cv.style.border = m > 0 ? '1px dashed #0284c7' : 'none';
+        cv.style.aspectRatio = isLand ? '297 / 210' : '';
       });
     }
     document.getElementById('fMarginMm')?.addEventListener('change', (e) => {
-      renderLiveMarginPreview(e.target.value, 'fMarginPreview');
+      renderLiveMarginPreview(e.target.value, 'fMarginPreview', 'orientation');
+      refreshSendFilePdfPreviewFilter();
+    });
+    document.getElementById('orientation')?.addEventListener('change', () => {
+      renderLiveMarginPreview(document.getElementById('fMarginMm')?.value || '0', 'fMarginPreview', 'orientation');
       refreshSendFilePdfPreviewFilter();
     });
     document.getElementById('mPdfMarginMm')?.addEventListener('change', (e) => {
-      renderLiveMarginPreview(e.target.value, 'mPdfMarginPreview');
+      renderLiveMarginPreview(e.target.value, 'mPdfMarginPreview', 'mPdfOrient');
     });
-    renderLiveMarginPreview(document.getElementById('fMarginMm')?.value || '0', 'fMarginPreview');
-    renderLiveMarginPreview(document.getElementById('mPdfMarginMm')?.value || '0', 'mPdfMarginPreview');
+    document.getElementById('mPdfOrient')?.addEventListener('change', () => {
+      renderLiveMarginPreview(document.getElementById('mPdfMarginMm')?.value || '0', 'mPdfMarginPreview', 'mPdfOrient');
+    });
+    renderLiveMarginPreview(document.getElementById('fMarginMm')?.value || '0', 'fMarginPreview', 'orientation');
+    renderLiveMarginPreview(document.getElementById('mPdfMarginMm')?.value || '0', 'mPdfMarginPreview', 'mPdfOrient');
 
     document.getElementById('colorMode').addEventListener('change', () => {
       if (cropState.img) drawCropCanvas();
@@ -2052,6 +2079,9 @@
       const pdfDoc = await PDFDocument.create();
       const quality = parseInt(document.getElementById('mPdfQuality').value, 10) / 100;
 
+      const mPdfIsLand = document.getElementById('mPdfOrient')?.value === 'landscape';
+      const mPgW = mPdfIsLand ? 841.89 : 595.28;
+      const mPgH = mPdfIsLand ? 595.28 : 841.89;
       for (const file of files) {
         const img = await loadImg(file);
         const c = document.createElement('canvas');
@@ -2061,14 +2091,14 @@
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         const jpgBytes = await fetch(c.toDataURL('image/jpeg', quality)).then((r) => r.arrayBuffer());
         const embedded = await pdfDoc.embedJpg(jpgBytes);
-        const page = pdfDoc.addPage([595.28, 841.89]);
+        const page = pdfDoc.addPage([mPgW, mPgH]);
         const mMm = Math.max(0, Math.min(20, parseFloat(document.getElementById('mPdfMarginMm')?.value || '0')));
         const marginPt = (mMm / 25.4) * 72;
-        const availW = 595.28 - marginPt * 2;
-        const availH = 841.89 - marginPt * 2;
+        const availW = mPgW - marginPt * 2;
+        const availH = mPgH - marginPt * 2;
         const ratio = Math.min(availW / embedded.width, availH / embedded.height);
         const dw = embedded.width * ratio, dh = embedded.height * ratio;
-        page.drawImage(embedded, { x: (595.28 - dw) / 2, y: (841.89 - dh) / 2, width: dw, height: dh });
+        page.drawImage(embedded, { x: (mPgW - dw) / 2, y: (mPgH - dh) / 2, width: dw, height: dh });
       }
 
       const pdfBytes = await pdfDoc.save();
@@ -2080,6 +2110,7 @@
           colorMode: document.getElementById('mPdfColor').value,
           copies: document.getElementById('mPdfCopies').value,
           paperSize: document.getElementById('mPdfPaper').value,
+          orientation: mPdfIsLand ? 'landscape' : 'portrait',
           pageMarginMm: document.getElementById('mPdfMarginMm')?.value || '0',
           toolType: 'document',
         },

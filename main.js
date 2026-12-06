@@ -200,8 +200,8 @@ async function executePrintJob({
   id,
   colorMode = 'bw',
   copies = 1,
-  paperSize = 'A4',
-  orientation = 'portrait',
+  paperSize = '',
+  orientation = '',
   printerName = '',
 }) {
   if (!printServer) return { success: false, error: 'Server not initialized' };
@@ -237,14 +237,16 @@ async function executePrintJob({
         imagePaths = [job.filePath];
       }
 
+      const resolvedPaper = paperSize || job.paperSize || 'A4';
+      const resolvedOrient = (orientation || job.orientation) === 'landscape' ? 'landscape' : 'portrait';
       const printResult = await printImagesToWindowsPrinter({
         imagePaths,
         printerName: resolvedPrinter,
         copies,
         colorMode,
         duplex: job.duplex === true,
-        paperSize: paperSize || job.paperSize || 'A4',
-        orientation: orientation || job.orientation || 'portrait',
+        paperSize: resolvedPaper,
+        orientation: resolvedOrient,
         pageMarginMm: Number(job.pageMarginMm ?? 0),
       });
 
@@ -305,11 +307,13 @@ async function executePrintJob({
         resolve({ success: false, error: 'Printer dialog timed out after 30s' });
       }, 30000);
 
+      const dialogLandscape = (orientation || job.orientation) === 'landscape';
       printWin.webContents.print(
         {
           silent: false,
           printBackground: true,
           margins: { marginType: 'none' },
+          landscape: dialogLandscape,
           deviceName: '',
           copies: Math.max(1, Number(copies) || 1),
           color: colorMode === 'color',
@@ -362,6 +366,8 @@ function handleVerifiedUpload(job) {
       id: job.id,
       colorMode: job.colorMode,
       copies: job.copies,
+      paperSize: job.paperSize || 'A4',
+      orientation: job.orientation || 'portrait',
       printerName: targetPrinter,
     });
   });

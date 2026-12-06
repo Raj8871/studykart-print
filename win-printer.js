@@ -54,7 +54,6 @@ if (-not $doc.PrinterSettings.IsValid) {
 }
 $doc.PrinterSettings.Copies = ${copyCount}
 $doc.DefaultPageSettings.Color = ${isColor}
-$doc.DefaultPageSettings.Landscape = ${orientation === 'landscape' ? '$true' : '$false'}
 if ($doc.PrinterSettings.CanDuplex) {
   $doc.PrinterSettings.Duplex = ${
     duplex
@@ -92,6 +91,13 @@ foreach ($ps in $doc.PrinterSettings.PaperSizes) {
     break
   }
 }
+$wantLandscape = ${orientation === 'landscape' ? '$true' : '$false'}
+$doc.DefaultPageSettings.Landscape = $wantLandscape
+$doc.add_QueryPageSettings({
+  param($s, $q)
+  $q.PageSettings.Landscape = $wantLandscape
+  $q.PageSettings.Margins = New-Object System.Drawing.Printing.Margins(${marginH}, ${marginH}, ${marginH}, ${marginH})
+})
 
 $script:pageIndex = 0
 $doc.add_PrintPage({
@@ -100,6 +106,9 @@ $doc.add_PrintPage({
   $img = [System.Drawing.Image]::FromFile($file)
   try {
     $pb = $e.PageBounds
+    if ($wantLandscape -and ($pb.Height -gt $pb.Width)) {
+      $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate90FlipNone)
+    }
     if (${marginH} -le 0) {
       $bounds = $pb
     } else {
