@@ -269,6 +269,7 @@ async function completeLoginSuccess(data) {
   document.getElementById('premiumExpiredModal')?.classList.remove('open');
   reconnectEvents();
   await loadSession();
+  await loadPrinters();
   await loadJobs();
   sendTerminalHeartbeat().catch(() => {});
   loadActiveBroadcasts().catch(() => {});
@@ -580,33 +581,62 @@ async function sendBlobToQueue(blob, filename, colorMode = 'bw', paperSize = 'A4
 }
 
 // --- Config & Setup Wizard ---
+function findConnectedPhysicalPrinter(printers = [], preferredMode = 'usb') {
+  const list = Array.isArray(printers) ? printers : [];
+  const preferred = list.find((p) => p.kind === preferredMode && p.online !== false);
+  if (preferred) return preferred;
+  const anyOnlinePhysical = list.find((p) => (p.kind === 'usb' || p.kind === 'lan') && p.online !== false);
+  if (anyOnlinePhysical) return anyOnlinePhysical;
+  return list.find((p) => p.kind === 'usb' || p.kind === 'lan') || null;
+}
+
 function updateStatusPill() {
   const pillWrap = document.getElementById('printerStatusPill');
   const pill = document.getElementById('printerModePill');
   const summaryEl = document.getElementById('profPrinterStatusSummary');
+  const networkOffline =
+    (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+    state.sseHealthy === false ||
+    state.printersFetchFailed === true;
+
   const activeName = state.config.bwPrinter || state.config.colorPrinter || '';
-  const printerObj = state.printers.find((p) => p.name === activeName);
-  const modeLabel = state.config.connectionMode === 'lan' ? 'LAN' : 'USB';
-  const isConnected = Boolean(printerObj && printerObj.online !== false);
+  let printerObj = state.printers.find((p) => p.name === activeName);
+  if (!printerObj) {
+    printerObj = findConnectedPhysicalPrinter(state.printers, state.config.connectionMode);
+  }
+  const modeLabel = (printerObj?.kind === 'lan' || state.config.connectionMode === 'lan') ? 'LAN' : 'USB';
+  const isConnected = !networkOffline && Boolean(printerObj && printerObj.online !== false);
 
   if (pillWrap) {
     pillWrap.classList.toggle('disconnected', !isConnected);
+    pillWrap.title = networkOffline
+      ? 'Network or local server connection error'
+      : isConnected
+      ? `${printerObj.displayName || printerObj.name} (${modeLabel}) Online`
+      : printerObj
+      ? `${printerObj.displayName || printerObj.name}: ${printerObj.hardwareStatus || 'Offline'}`
+      : 'No physical USB/LAN printer connected';
   }
   if (pill) {
-    pill.textContent = isConnected
+    pill.textContent = networkOffline
+      ? 'Offline'
+      : isConnected
       ? 'Online'
       : printerObj?.hardwareStatus || 'Offline';
   }
   if (summaryEl) {
-    if (isConnected) {
+    if (networkOffline) {
+      summaryEl.textContent = 'Network or local server connection error';
+      summaryEl.style.color = '#b91c1c';
+    } else if (isConnected) {
       const autoLabel = state.config.autoPrint ? 'Auto-Print ON' : 'Manual';
-      summaryEl.textContent = `Connected (${modeLabel}) • ${printerObj.displayName || activeName} • ${autoLabel}`;
+      summaryEl.textContent = `Connected (${modeLabel}) • ${printerObj.displayName || activeName || printerObj.name} • ${autoLabel}`;
       summaryEl.style.color = '#15803d';
     } else if (printerObj) {
-      summaryEl.textContent = `${printerObj.hardwareStatus || 'Offline'} • ${printerObj.displayName || activeName}`;
+      summaryEl.textContent = `${printerObj.hardwareStatus || 'Offline'} • ${printerObj.displayName || activeName || printerObj.name}`;
       summaryEl.style.color = '#b91c1c';
     } else {
-      summaryEl.textContent = 'No physical USB/LAN printer selected';
+      summaryEl.textContent = 'No physical USB/LAN printer detected — connect USB/LAN printer or pick below';
       summaryEl.style.color = '#b45309';
     }
   }
@@ -1567,9 +1597,24 @@ document.getElementById('autoDeleteToggle').addEventListener('change', (e) => {
 });
 
 // --- Printers ---
+let autoBindPrinterDoneForToken = '';
 async function loadPrinters() {
-  if (!window.electronAPI?.getPrinters) return;
-  const printers = await window.electronAPI.getPrinters();
+  let printers = null;
+  try {
+    if (window.electronAPI?.getPrinters) {
+      printers = await window.electronAPI.getPrinters();
+    } else {
+      const res = await fetch('/api/printers');
+      if (!res.ok) throw new Error('Printers endpoint unavailable');
+      const data = await res.json();
+      printers = data.printers || [];
+    }
+    state.printersFetchFailed = false;
+  } catch {
+    state.printersFetchFailed = true;
+    updateStatusPill();
+    return;
+  }
   state.printers = printers || [];
 
   if (!state.authToken && window.electronAPI?.getConfig) {
@@ -1580,6 +1625,7 @@ async function loadPrinters() {
   const colSel = document.getElementById('colorPrinterSelect');
 
   [bwSel, colSel].forEach((sel) => {
+    if (!sel) return;
     sel.innerHTML = '<option value="">System Print Dialog (Ask Each Time)</option>';
     state.printers.forEach((p) => {
       const opt = document.createElement('option');
@@ -1590,22 +1636,38 @@ async function loadPrinters() {
     });
   });
 
-  bwSel.value = state.config.bwPrinter || '';
-  colSel.value = state.config.colorPrinter || '';
+  // Auto-bind connected physical USB/LAN printer cleanly if none selected yet in this account
+  const autoPhys = findConnectedPhysicalPrinter(state.printers, state.config.connectionMode);
+  const autoKey = state.currentAdmin?.id || 'local';
+  if (autoPhys && autoPhys.online !== false && (!state.config.bwPrinter || !state.config.colorPrinter)) {
+    const nextBw = state.config.bwPrinter || autoPhys.name;
+    const nextCol = state.config.colorPrinter || autoPhys.name;
+    state.config.bwPrinter = nextBw;
+    state.config.colorPrinter = nextCol;
+    if (autoBindPrinterDoneForToken !== autoKey && state.authToken) {
+      autoBindPrinterDoneForToken = autoKey;
+      persistConfig({ setupCompleted: true, bwPrinter: nextBw, colorPrinter: nextCol }).catch(() => {});
+    }
+  }
+
+  if (bwSel) bwSel.value = state.config.bwPrinter || '';
+  if (colSel) colSel.value = state.config.colorPrinter || '';
 
   const usbPrinters = state.printers.filter((p) => p.kind === 'usb');
   const lanPrinters = state.printers.filter((p) => p.kind === 'lan');
   const infoEl = document.getElementById('detectedPrinterInfo');
-  if (usbPrinters.length) {
-    infoEl.textContent = `USB Detected: ${usbPrinters.map((p) => `${p.displayName} (${p.portName})`).join(', ')}`;
-  } else if (lanPrinters.length) {
-    infoEl.textContent = `LAN Detected: ${lanPrinters.map((p) => p.displayName).join(', ')}`;
-  } else {
-    infoEl.textContent = 'No physical USB/LAN printer found yet — connect printer or pick below.';
+  if (infoEl) {
+    if (usbPrinters.length) {
+      infoEl.textContent = `USB Detected: ${usbPrinters.map((p) => `${p.displayName} (${p.portName})`).join(', ')}`;
+    } else if (lanPrinters.length) {
+      infoEl.textContent = `LAN Detected: ${lanPrinters.map((p) => p.displayName).join(', ')}`;
+    } else {
+      infoEl.textContent = 'No physical USB/LAN printer found yet — connect printer or pick below.';
+    }
   }
 
   updateStatusPill();
-  if (document.getElementById('setupModal').classList.contains('open')) {
+  if (document.getElementById('setupModal')?.classList.contains('open')) {
     populateWizardPrinterDropdown();
   }
 }
@@ -1846,6 +1908,8 @@ if (deskDropEl) {
 
 // SSE Live Updates (Scoped strictly to authenticated user's own workspace/jobs)
 let events = null;
+window.addEventListener('online', () => updateStatusPill());
+window.addEventListener('offline', () => updateStatusPill());
 function isJobForCurrentUser(job) {
   const activeId = state.currentAdmin?.id || null;
   if (activeId) return job?.ownerAccountId === activeId;
@@ -1856,8 +1920,20 @@ function reconnectEvents() {
   if (events) {
     try { events.close(); } catch {}
   }
+  state.sseHealthy = true;
   const evUrl = state.authToken ? `/api/events?authToken=${encodeURIComponent(state.authToken)}` : '/api/events';
   events = new EventSource(evUrl);
+  events.onopen = () => {
+    state.sseHealthy = true;
+    state.printersFetchFailed = false;
+    updateStatusPill();
+  };
+  events.onerror = () => {
+    if (events?.readyState === EventSource.CLOSED) {
+      state.sseHealthy = false;
+      updateStatusPill();
+    }
+  };
   events.addEventListener('job_added', (e) => {
     const job = JSON.parse(e.data);
     if (!isJobForCurrentUser(job)) return;

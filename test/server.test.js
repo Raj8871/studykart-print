@@ -944,6 +944,13 @@ async function runTests() {
     assert.strictEqual(shopASesPub.config.theme.fontFamily, 'Mono');
     assert.strictEqual(shopASesPub.config.defaultDuplex, false);
 
+    // Header Online/Offline pill accuracy & /api/printers fallback
+    const printersRes = await fetch(`${baseUrl}/api/printers`);
+    assert.strictEqual(printersRes.status, 200);
+    assert.ok(Array.isArray((await printersRes.json()).printers));
+    assert.ok(appJsSrc.includes('findConnectedPhysicalPrinter'), 'Status pill must detect connected physical USB/LAN printers automatically');
+    assert.ok(appJsSrc.includes('state.sseHealthy === false'), 'Status pill must show Offline on network/server connection error');
+
     // Brute-force login rate limiting (must return 429 after 8 failed attempts)
     for (let i = 0; i < 8; i++) {
       await fetch(`${baseUrl}/api/auth/login`, {

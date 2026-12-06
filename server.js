@@ -308,6 +308,7 @@ function createPrintServer({
   autoDeleteDefault = true,
   onJobAdded = null,
   getAppConfig = null,
+  getPrinters = null,
   updateAppConfig = null,
   accessStore = null,
 } = {}) {
@@ -832,6 +833,15 @@ function createPrintServer({
 
   app.post('/api/session/rotate', (req, res) => handleRotateQr(req, res, false));
   app.post('/api/session/reset-qr', requireAuth(), (req, res) => handleRotateQr(req, res, true));
+
+  app.get('/api/printers', async (_req, res) => {
+    try {
+      const list = getPrinters ? await Promise.resolve(getPrinters()) : [];
+      res.json({ printers: Array.isArray(list) ? list : [] });
+    } catch {
+      res.json({ printers: [] });
+    }
+  });
 
   app.get('/api/config', (req, res) => {
     const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };

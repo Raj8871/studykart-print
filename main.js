@@ -354,6 +354,7 @@ async function startBackend() {
     autoDeleteDefault: appConfig.autoDelete,
     accessStore,
     getAppConfig: () => appConfig,
+    getPrinters: () => detectPrintersWithPorts(),
     updateAppConfig: async (updates) => {
       appConfig = saveConfig(CONFIG_PATH, updates);
       return appConfig;
