@@ -67,7 +67,7 @@ function getWindowsPrinterPorts() {
         '-Command',
         'Get-Printer | Select-Object Name,PortName,PrinterStatus,WorkOffline | ConvertTo-Json',
       ],
-      { timeout: 5000 },
+      { timeout: 10000 },
       (err, stdout) => {
         if (err || !stdout) return resolve({});
         try {
@@ -150,17 +150,30 @@ async function renderPdfPagesToTempPngs(jobId) {
   });
 
   try {
-    const printUrl = `http://127.0.0.1:${serverPort}/api/jobs/${encodeURIComponent(jobId)}/print-view`;
+    const keyParam = printServer?.internalPrintKey
+      ? `&internalKey=${encodeURIComponent(printServer.internalPrintKey)}`
+      : '';
+    const printUrl = `http://127.0.0.1:${serverPort}/api/jobs/${encodeURIComponent(jobId)}/print-view?spool=1${keyParam}`;
     await renderWin.loadURL(printUrl);
 
     const dataUrls = await renderWin.webContents.executeJavaScript(`
       new Promise((resolve, reject) => {
-        const start = Date.now();
+        let lastProgress = -1;
+        let lastActivityAt = Date.now();
+        const startedAt = Date.now();
         const check = () => {
+          const curProgress = Number(window.__RENDER_DONE_COUNT__ || 0);
+          if (curProgress !== lastProgress) {
+            lastProgress = curProgress;
+            lastActivityAt = Date.now();
+          }
           if (window.__PRINT_ERROR__) return reject(new Error(window.__PRINT_ERROR__));
           if (window.__PRINT_READY__) return resolve(window.__RENDERED_PAGES__ || []);
-          if (Date.now() - start > 20000) return reject(new Error('PDF rendering timed out'));
-          setTimeout(check, 60);
+          const now = Date.now();
+          if (now - lastActivityAt > 35000 || now - startedAt > 180000) {
+            return reject(new Error('PDF rendering timed out'));
+          }
+          setTimeout(check, 80);
         };
         check();
       })
@@ -168,10 +181,12 @@ async function renderPdfPagesToTempPngs(jobId) {
 
     const tempFiles = [];
     for (let i = 0; i < dataUrls.length; i++) {
-      const base64 = dataUrls[i].replace(/^data:image\/png;base64,/, '');
-      const tempPng = path.join(os.tmpdir(), `scp-page-${jobId}-${i}.png`);
-      fs.writeFileSync(tempPng, Buffer.from(base64, 'base64'));
-      tempFiles.push(tempPng);
+      const url = dataUrls[i];
+      const isJpg = url.startsWith('data:image/jpeg');
+      const base64 = url.replace(/^data:image\/(?:png|jpeg);base64,/, '');
+      const tempImg = path.join(os.tmpdir(), `scp-page-${jobId}-${i}.${isJpg ? 'jpg' : 'png'}`);
+      fs.writeFileSync(tempImg, Buffer.from(base64, 'base64'));
+      tempFiles.push(tempImg);
     }
     return tempFiles;
   } finally {
@@ -230,6 +245,7 @@ async function executePrintJob({
         duplex: job.duplex === true,
         paperSize: paperSize || job.paperSize || 'A4',
         orientation: orientation || job.orientation || 'portrait',
+        pageMarginMm: Number(job.pageMarginMm ?? 0),
       });
 
       if (printResult.success) {
@@ -267,7 +283,10 @@ async function executePrintJob({
   });
 
   try {
-    const printUrl = `http://127.0.0.1:${serverPort}/api/jobs/${encodeURIComponent(id)}/print-view`;
+    const keyQ = printServer?.internalPrintKey
+      ? `?internalKey=${encodeURIComponent(printServer.internalPrintKey)}`
+      : '';
+    const printUrl = `http://127.0.0.1:${serverPort}/api/jobs/${encodeURIComponent(id)}/print-view${keyQ}`;
     await printWin.loadURL(printUrl);
 
     await printWin.webContents.executeJavaScript(`
@@ -290,6 +309,7 @@ async function executePrintJob({
         {
           silent: false,
           printBackground: true,
+          margins: { marginType: 'none' },
           deviceName: '',
           copies: Math.max(1, Number(copies) || 1),
           color: colorMode === 'color',

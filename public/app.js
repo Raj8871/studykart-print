@@ -1763,6 +1763,12 @@ function renderQueue() {
             <option value="portrait" ${job.orientation !== 'landscape' ? 'selected' : ''}>Portrait</option>
             <option value="landscape" ${job.orientation === 'landscape' ? 'selected' : ''}>Landscape</option>
           </select>
+          <select class="job-opt" data-field="pageMarginMm" data-id="${job.id}" title="Print Page Margin" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+            <option value="0" ${Number(job.pageMarginMm || 0) === 0 ? 'selected' : ''}>No Margin (Nano)</option>
+            <option value="4" ${Number(job.pageMarginMm || 0) === 4 ? 'selected' : ''}>4mm Slim</option>
+            <option value="8" ${Number(job.pageMarginMm || 0) === 8 ? 'selected' : ''}>8mm Std</option>
+            <option value="12" ${Number(job.pageMarginMm || 0) === 12 ? 'selected' : ''}>12mm Wide</option>
+          </select>
           <label style="font-size:12px; color:#475569; display:inline-flex; align-items:center; gap:4px;">
             Qty:
             <input type="number" class="job-opt" data-field="copies" data-id="${job.id}" min="1" max="99" value="${job.copies}" style="width:52px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;" />
@@ -2454,6 +2460,30 @@ document.getElementById('compressQuality').addEventListener('input', (e) => {
   document.getElementById('qualityVal').textContent = `${e.target.value}%`;
 });
 
+function renderDeskMarginPreview(marginMm) {
+  const box = document.getElementById('deskPdfMarginPreview');
+  if (!box) return;
+  const m = Math.max(0, Math.min(20, parseFloat(marginMm) || 0));
+  const padPx = m <= 0 ? 0 : Math.min(12, Math.max(3, Math.round(m * 0.95)));
+  const printW = Math.round(210 - 2 * m);
+  const printH = Math.round(297 - 2 * m);
+  const label = m <= 0
+    ? '<span style="display:inline-block;background:#dcfce7;color:#15803d;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">No Margin (Nano Full-Bleed)</span><div style="font-size:11.5px;color:#334155;">Document fills the entire A4 sheet (<strong>210 &times; 297 mm</strong>) with zero outer margin added.</div>'
+    : `<span style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:4px;">${m}mm Margin Selected</span><div style="font-size:11.5px;color:#334155;">Skips <strong>${m}mm</strong> on Top/Right/Left/Bottom. Printable area: <strong>${printW} &times; ${printH} mm</strong>.</div>`;
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;">
+      <div style="width:48px;height:68px;flex-shrink:0;background:${m > 0 ? '#fef3c7' : '#e0f2fe'};border:1.5px solid ${m > 0 ? '#f59e0b' : '#0284c7'};border-radius:4px;padding:${padPx}px;box-sizing:border-box;display:flex;">
+        <div style="flex:1;background:${m > 0 ? '#dbeafe' : '#0284c7'};border:1px dashed ${m > 0 ? '#0284c7' : '#ffffff'};border-radius:2px;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:${m > 0 ? '#0369a1' : '#ffffff'};text-align:center;line-height:1.1;">
+          ${m <= 0 ? 'FULL<br/>A4' : 'PRINT'}
+        </div>
+      </div>
+      <div style="flex:1;min-width:0;">${label}</div>
+    </div>
+  `;
+}
+document.getElementById('pdfMarginMm')?.addEventListener('change', (e) => renderDeskMarginPreview(e.target.value));
+renderDeskMarginPreview(document.getElementById('pdfMarginMm')?.value || '0');
+
 document.getElementById('pdfImagesInput').addEventListener('change', (e) => {
   state.pdfImages = Array.from(e.target.files || []);
   document.getElementById('pdfImageCount').textContent = String(state.pdfImages.length);
@@ -2539,8 +2569,9 @@ document.getElementById('btnSendPdfQueue').addEventListener('click', async () =>
   const copies = document.getElementById('pdfCopies').value;
   const colorMode = document.getElementById('pdfColorMode').value;
   const paperSize = document.getElementById('pdfPaperSize').value;
+  const pageMarginMm = document.getElementById('pdfMarginMm')?.value || '0';
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies);
+  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies, { pageMarginMm });
 });
 
 // --- Terminal Heartbeat, Global Broadcasts & Support Chat ---

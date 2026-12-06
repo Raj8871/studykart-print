@@ -338,10 +338,12 @@
           <div class="field">
             <label for="pdfMarginMm">Page Margin / Border</label>
             <select id="pdfMarginMm">
-              <option value="0" selected>No Margin (Edge-to-Edge Full A4)</option>
+              <option value="0" selected>No Margin (Full A4 Sheet - Nano Margin)</option>
               <option value="4">Slim Margin (4mm)</option>
               <option value="8">Standard Margin (8mm)</option>
+              <option value="12">Wide Margin (12mm)</option>
             </select>
+            <div id="deskPdfMarginPreview" style="margin-top:8px;"></div>
           </div>
           <div class="btn-row" style="margin-top:14px;">
             <button class="btn btn-primary" id="btnMakePdf">Download A4 PDF</button>

@@ -966,7 +966,49 @@ async function runTests() {
     });
     assert.strictEqual(rateLimited.status, 429);
 
-    // 9. Native Windows PrintDocument spooler test (using Microsoft Print to PDF file output)
+    // Large 12MB+ PDF Upload + Internal Spool Print-View Access + PDF Margin PATCH + Live Margin Preview Checks
+    const winPrinterSrc = fs.readFileSync(path.join(__dirname, '..', 'win-printer.js'), 'utf8');
+    assert.ok(winPrinterSrc.includes('OriginAtMargins = $false') && winPrinterSrc.includes('$pb = $e.PageBounds'), 'Spooler must use full PageBounds instead of 1-inch default MarginBounds');
+    assert.ok(mobUiHtml.includes('id="fMarginPreview"') && mobUiHtml.includes('id="mPdfMarginPreview"') && mobUiHtml.includes('Nano Margin'), 'Mobile live margin preview boxes must exist');
+    assert.ok(appJsSrc.includes('renderDeskMarginPreview') && appJsSrc.includes('data-field="pageMarginMm"'), 'Desktop live margin preview and inline margin control must exist');
+
+    const padChunk = Buffer.alloc(12 * 1024 * 1024, 0x20);
+    const bigPdfBuf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n%StudyKart-BigPdf\n'),
+      padChunk,
+      Buffer.from('\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n%%EOF'),
+    ]);
+    const bigPdfForm = new FormData();
+    bigPdfForm.append('file', new Blob([bigPdfBuf], { type: 'application/pdf' }), 'large-notes-12mb.pdf');
+    bigPdfForm.append('pageMarginMm', '8');
+    bigPdfForm.append('paperSize', 'A4');
+    const bigPdfUpRes = await fetch(`${baseUrl}/api/upload/${freshAcc.shopQrToken}`, { method: 'POST', body: bigPdfForm });
+    assert.strictEqual(bigPdfUpRes.status, 201, '12MB PDF upload must succeed cleanly');
+    const bigPdfJob = (await bigPdfUpRes.json()).job;
+    assert.strictEqual(bigPdfJob.pageMarginMm, 8);
+
+    const deniedPrintView = await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}/print-view?spool=1`);
+    assert.strictEqual(deniedPrintView.status, 403, 'Print view without owner token or internalKey must return 403');
+    const internalPrintView = await fetch(
+      `${baseUrl}/api/jobs/${bigPdfJob.id}/print-view?spool=1&internalKey=${encodeURIComponent(server.internalPrintKey)}`
+    );
+    assert.strictEqual(internalPrintView.status, 200, 'Electron internal print view with internalPrintKey must succeed for shop-owned jobs');
+    const internalHtml = await internalPrintView.text();
+    assert.ok(internalHtml.includes('@page { margin: 8mm; }') && internalHtml.includes("toDataURL('image/jpeg'"));
+
+    const patchMarginRes = await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${subVerifyData.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pageMarginMm: 0 }),
+    });
+    assert.strictEqual(patchMarginRes.status, 200);
+    assert.strictEqual((await patchMarginRes.json()).job.pageMarginMm, 0);
+    const zeroMarginView = await (
+      await fetch(`${baseUrl}/api/jobs/${bigPdfJob.id}/print-view?internalKey=${encodeURIComponent(server.internalPrintKey)}`)
+    ).text();
+    assert.ok(zeroMarginView.includes('@page { margin: 0mm; }'));
+
+    // 9. Native Windows PrintDocument spooler test (Zero/Nano Margin 0mm + Custom 8mm Margin using Microsoft Print to PDF)
     if (process.platform === 'win32') {
       const tinyPng = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
@@ -974,6 +1016,7 @@ async function runTests() {
       );
       const testImgPath = path.join(tempDir, 'spool-test.png');
       const testOutPdf = path.join(tempDir, 'spool-out.pdf');
+      const testOutPdf8 = path.join(tempDir, 'spool-out-8mm.pdf');
       fs.writeFileSync(testImgPath, tinyPng);
 
       const spoolRes = await printImagesToWindowsPrinter({
@@ -982,10 +1025,23 @@ async function runTests() {
         copies: 1,
         colorMode: 'color',
         paperSize: 'A4',
+        pageMarginMm: 0,
         printToFilePath: testOutPdf,
       });
-      assert.strictEqual(spoolRes.success, true, `Spooler failed: ${spoolRes.error}`);
+      assert.strictEqual(spoolRes.success, true, `Spooler 0mm failed: ${spoolRes.error}`);
       assert.ok(fs.existsSync(testOutPdf) && fs.statSync(testOutPdf).size > 0);
+
+      const spoolRes8 = await printImagesToWindowsPrinter({
+        imagePaths: [testImgPath],
+        printerName: 'Microsoft Print to PDF',
+        copies: 1,
+        colorMode: 'bw',
+        paperSize: 'A4',
+        pageMarginMm: 8,
+        printToFilePath: testOutPdf8,
+      });
+      assert.strictEqual(spoolRes8.success, true, `Spooler 8mm failed: ${spoolRes8.error}`);
+      assert.ok(fs.existsSync(testOutPdf8) && fs.statSync(testOutPdf8).size > 0);
     }
 
     console.log('All Study Card Print tests passed!');

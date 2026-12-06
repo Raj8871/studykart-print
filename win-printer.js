@@ -15,6 +15,7 @@ function printImagesToWindowsPrinter({
   duplex = true,
   paperSize = 'A4',
   orientation = 'portrait',
+  pageMarginMm = 0,
   printToFilePath = '',
 }) {
   return new Promise((resolve) => {
@@ -35,6 +36,8 @@ function printImagesToWindowsPrinter({
     const safePrintToFile = String(printToFilePath || '').replace(/'/g, "''");
     const isColor = colorMode === 'color' ? '$true' : '$false';
     const copyCount = Math.max(1, Math.min(99, Number(copies) || 1));
+    const clampedMarginMm = Math.max(0, Math.min(20, Number(pageMarginMm) || 0));
+    const marginH = Math.round((clampedMarginMm / 25.4) * 100);
 
     const psScript = `
 $ErrorActionPreference = 'Stop'
@@ -43,6 +46,8 @@ Add-Type -AssemblyName System.Drawing
 $files = @(${escapedPaths})
 $doc = New-Object System.Drawing.Printing.PrintDocument
 $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+$doc.OriginAtMargins = $false
+$doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(${marginH}, ${marginH}, ${marginH}, ${marginH})
 $doc.PrinterSettings.PrinterName = '${safePrinter}'
 if (-not $doc.PrinterSettings.IsValid) {
   throw "Printer not found or unavailable: ${safePrinter}"
@@ -94,9 +99,12 @@ $doc.add_PrintPage({
   $file = $files[$script:pageIndex]
   $img = [System.Drawing.Image]::FromFile($file)
   try {
-    $bounds = $e.MarginBounds
-    if ($bounds.Width -le 0 -or $bounds.Height -le 0) {
-      $bounds = $e.PageBounds
+    $pb = $e.PageBounds
+    if (${marginH} -le 0) {
+      $bounds = $pb
+    } else {
+      $mH = ${marginH}
+      $bounds = New-Object System.Drawing.Rectangle(($pb.Left + $mH), ($pb.Top + $mH), [Math]::Max(10, $pb.Width - 2 * $mH), [Math]::Max(10, $pb.Height - 2 * $mH))
     }
     $ratioX = $bounds.Width / $img.Width
     $ratioY = $bounds.Height / $img.Height
@@ -126,7 +134,7 @@ try {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tempScriptPath],
-      { timeout: 60000 },
+      { timeout: 300000 },
       (err, _stdout, stderr) => {
         try {
           fs.unlinkSync(tempScriptPath);

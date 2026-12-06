@@ -268,13 +268,13 @@ function getLocalLanIp() {
 function verifyUploadedFile(filePath, mimeType) {
   try {
     const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(12);
-    const bytesRead = fs.readSync(fd, buf, 0, 12, 0);
+    const buf = Buffer.alloc(512);
+    const bytesRead = fs.readSync(fd, buf, 0, 512, 0);
     fs.closeSync(fd);
     if (bytesRead < 4) return false;
 
     if (mimeType === 'application/pdf') {
-      return buf.subarray(0, 5).toString('ascii') === '%PDF-';
+      return buf.subarray(0, bytesRead).toString('ascii').includes('%PDF-');
     }
     if (mimeType === 'image/png') {
       return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
@@ -508,6 +508,7 @@ function createPrintServer({
   }
 
   let sessionToken = crypto.randomBytes(4).toString('hex');
+  const internalPrintKey = crypto.randomBytes(16).toString('hex');
   let autoDelete = autoDeleteDefault;
   const jobs = new Map();
   const sseClients = new Map();
@@ -1592,6 +1593,8 @@ function createPrintServer({
 
   function canAccessJob(req, job) {
     if (!job.ownerAccountId) return true;
+    const reqKey = String(req.query?.internalKey || req.headers['x-internal-print-key'] || '');
+    if (reqKey && reqKey === internalPrintKey) return true;
     if (req.authAccount?.id === job.ownerAccountId) return true;
     const qToken = String(req.query?.token || req.headers['x-portal-token'] || '');
     if (qToken) {
@@ -1653,7 +1656,11 @@ function createPrintServer({
   <meta charset="UTF-8" />
   <style>
     @page { margin: ${marginMm}mm; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #fff; display: flex; align-items: center; justify-content: center; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #fff; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+    @media screen {
+      body { padding: ${marginMm}mm; background: ${marginMm > 0 ? '#f1f5f9' : '#fff'}; }
+      img { outline: ${marginMm > 0 ? '1px dashed #0284c7' : 'none'}; background: #fff; }
+    }
     img { width: 100%; height: 100%; max-width: 100%; max-height: 100vh; object-fit: contain; ${colorFilter} }
   </style>
 </head>
@@ -1668,13 +1675,23 @@ function createPrintServer({
 </html>`);
     }
 
+    const pdfMarginMm = Math.max(0, Math.min(20, Number(job.pageMarginMm ?? 0)));
+    const isSpool = req.query.spool === '1';
+    const keyQ = req.query.internalKey ? `?internalKey=${encodeURIComponent(String(req.query.internalKey))}` : '';
     return res.send(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8" />
   <style>
-    @page { margin: 0; }
+    @page { margin: ${pdfMarginMm}mm; }
     html, body { margin: 0; padding: 0; background: #fff; }
+    #pages { margin: 0; padding: 0; }
+    @media screen {
+      body { background: ${pdfMarginMm > 0 ? '#f1f5f9' : '#fff'}; }
+      #pages { padding: ${pdfMarginMm}mm; box-sizing: border-box; }
+      canvas { outline: ${pdfMarginMm > 0 ? '1px dashed #0284c7' : 'none'}; margin-bottom: 8px; }
+    }
+    @media print { #pages { padding: 0 !important; } canvas { margin-bottom: 0 !important; outline: none !important; } }
     canvas { display: block; width: 100%; height: auto; page-break-after: always; ${colorFilter} }
     canvas:last-child { page-break-after: auto; }
   </style>
@@ -1685,11 +1702,15 @@ function createPrintServer({
     import * as pdfjsLib from '/assets/pdfjs/pdf.min.mjs';
     pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
     window.__PRINT_READY__ = false;
+    window.__RENDER_DONE_COUNT__ = 0;
     window.__RENDERED_PAGES__ = [];
     try {
-      const pdf = await pdfjsLib.getDocument('/api/jobs/${job.id}/file').promise;
+      const pdf = await pdfjsLib.getDocument('/api/jobs/${job.id}/file${keyQ}').promise;
       const container = document.getElementById('pages');
-      for (let i = 1; i <= pdf.numPages; i++) {
+      const isSpool = ${isSpool ? 'true' : 'false'};
+      const useJpeg = isSpool && (pdf.numPages > 6 || ${Number(job.sizeBytes || 0)} > 4 * 1024 * 1024);
+      const maxPreviewPages = isSpool ? pdf.numPages : Math.min(pdf.numPages, 30);
+      for (let i = 1; i <= maxPreviewPages; i++) {
         const range = ${JSON.stringify(job.pageRange || 'all')}.trim().toLowerCase();
         if (range && range !== 'all') {
           const allowed = new Set();
@@ -1704,14 +1725,26 @@ function createPrintServer({
           if (allowed.size > 0 && !allowed.has(i)) continue;
         }
         const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: 2.0 });
+        const baseVp = page.getViewport({ scale: 1.0 });
+        const maxSide = Math.max(baseVp.width, baseVp.height);
+        const targetMaxPx = isSpool ? 1654 : 1100;
+        const scale = Math.min(2.0, Math.max(0.75, targetMaxPx / Math.max(1, maxSide)));
+        const viewport = page.getViewport({ scale });
         const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
         const ctx = canvas.getContext('2d');
         await page.render({ canvasContext: ctx, viewport }).promise;
-        container.appendChild(canvas);
-        window.__RENDERED_PAGES__.push(canvas.toDataURL('image/png'));
+        if (isSpool) {
+          window.__RENDERED_PAGES__.push(
+            useJpeg ? canvas.toDataURL('image/jpeg', 0.92) : canvas.toDataURL('image/png')
+          );
+          canvas.width = 0;
+          canvas.height = 0;
+        } else {
+          container.appendChild(canvas);
+        }
+        window.__RENDER_DONE_COUNT__++;
       }
       window.__PRINT_READY__ = true;
     } catch (e) {
@@ -2054,6 +2087,9 @@ function createPrintServer({
     if (req.body?.pageRange !== undefined) {
       job.pageRange = String(req.body.pageRange || 'all').slice(0, 40);
     }
+    if (req.body?.pageMarginMm !== undefined) {
+      job.pageMarginMm = Math.max(0, Math.min(20, parseFloat(req.body.pageMarginMm) || 0));
+    }
 
     const serialized = serializeJob(job);
     broadcast('job_updated', serialized);
@@ -2108,6 +2144,7 @@ function createPrintServer({
 
   return {
     app,
+    internalPrintKey,
     getJob: (id) => jobs.get(id) || null,
     updateJobStatus,
     start() {
