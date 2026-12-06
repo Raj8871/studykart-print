@@ -103,13 +103,15 @@ function calculateJobAmountInr(
     return Math.round(rate * qty * 100) / 100;
   }
   if (toolType === 'passport') {
-    const pCount = Number(passportCount);
+    const pCount = Math.max(1, Math.min(40, Number(passportCount) || 8));
     const rate =
       pCount === 6
         ? Number(cfg.ratePassport6 ?? 30)
+        : pCount === 8
+        ? Number(cfg.ratePassport8 ?? 40)
         : pCount === 12
         ? Number(cfg.ratePassport12 ?? 50)
-        : Number(cfg.ratePassport8 ?? 40);
+        : Math.max(10, Math.round((Number(cfg.ratePassport6 ?? 30) / 6) * pCount));
     return Math.round(rate * qty * 100) / 100;
   }
   if (toolType === 'nup') {
@@ -341,14 +343,100 @@ function createPrintServer({
   });
   app.use(express.json({ limit: '25mb' }));
 
-  // Extract and verify authenticated account (JWT via Bearer header or HttpOnly cookie)
+  const ACCOUNT_SCOPED_CONFIG_KEYS = new Set([
+    'setupCompleted',
+    'shopName',
+    'qrTagline',
+    'rateBwPerPage',
+    'rateColorPerPage',
+    'rateSpecialSheet',
+    'ratePassport6',
+    'ratePassport8',
+    'ratePassport12',
+    'defaultDuplex',
+    'autoPrint',
+    'autoDelete',
+    'connectionMode',
+    'bwPrinter',
+    'colorPrinter',
+    'paymentMode',
+    'upiId',
+    'razorpayKeyId',
+    'razorpayKeySecret',
+    'theme',
+  ]);
+
+  const NEUTRAL_ACCOUNT_DEFAULTS = {
+    setupCompleted: true,
+    qrTagline: 'Scan & Print Instantly • Fast, Private & Auto-Deleted',
+    rateBwPerPage: 2,
+    rateColorPerPage: 10,
+    rateSpecialSheet: 20,
+    ratePassport6: 30,
+    ratePassport8: 40,
+    ratePassport12: 50,
+    defaultDuplex: false,
+    autoPrint: true,
+    autoDelete: true,
+    connectionMode: 'usb',
+    bwPrinter: '',
+    colorPrinter: '',
+    paymentMode: 'off',
+    upiId: '',
+    razorpayKeyId: '',
+    razorpayKeySecret: '',
+    theme: {
+      primaryColor: '#0284c7',
+      headerBg: '#0f172a',
+      canvasBg: '#f8fafc',
+      fontFamily: 'Inter',
+      baseFontSizePx: 14,
+      cardRadiusPx: 10,
+      headerHeightPx: 64,
+      pageMarginMm: 0,
+      logoUrl: '',
+      loaderLabel: 'StudyKart',
+      showHeaderLogo: true,
+      showHeaderSubtitle: true,
+      showPrinterPill: true,
+    },
+  };
+
+  function resolveEffectiveConfig(baseCfg = {}, account = null) {
+    if (!account) return { ...(baseCfg || {}) };
+    const accSettings = account.settings && typeof account.settings === 'object' ? account.settings : {};
+    const mergedTheme = {
+      ...NEUTRAL_ACCOUNT_DEFAULTS.theme,
+      ...(accSettings.theme && typeof accSettings.theme === 'object' ? accSettings.theme : {}),
+      showHeaderLogo: true,
+      showHeaderSubtitle: true,
+    };
+    return {
+      ...(baseCfg || {}),
+      ...NEUTRAL_ACCOUNT_DEFAULTS,
+      ...accSettings,
+      shopName: accSettings.shopName || account.shopName || 'StudyKart',
+      shopLogo: account.shopLogo || '',
+      rateBwPerPage: Number(
+        accSettings.rateBwPerPage ?? account.rateBw ?? NEUTRAL_ACCOUNT_DEFAULTS.rateBwPerPage
+      ),
+      rateColorPerPage: Number(
+        accSettings.rateColorPerPage ?? account.rateColor ?? NEUTRAL_ACCOUNT_DEFAULTS.rateColorPerPage
+      ),
+      rateDuplexPerPage: Number(account.rateDuplex ?? 1.5),
+      theme: mergedTheme,
+    };
+  }
+
+  // Extract and verify authenticated account (JWT via Bearer header, query param for SSE, or HttpOnly cookie)
   function extractAuthAccount(req) {
     if (!accessStore) return null;
     const authHeader = String(req.headers.authorization || '');
     const cookies = parseCookies(req.headers.cookie || '');
+    const queryToken = req.query?.authToken ? String(req.query.authToken).trim() : '';
     const rawToken = authHeader.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
-      : cookies.sk_token || '';
+      : queryToken || cookies.sk_token || '';
     if (!rawToken) return null;
     const decoded = verifyJwt(rawToken, getJwtSecret());
     if (!decoded?.sub || decoded.purpose === 'subscription_renewal') return null;
@@ -455,7 +543,16 @@ function createPrintServer({
   });
 
   function broadcast(event, data) {
-    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    let outgoing = data;
+    const targetAccountId =
+      event === 'config_updated' || event === 'mobile_features_updated'
+        ? data?._targetAccountId || data?.accountId || null
+        : null;
+    if (outgoing && typeof outgoing === 'object' && '_targetAccountId' in outgoing) {
+      const { _targetAccountId, ...rest } = outgoing;
+      outgoing = rest;
+    }
+    const payload = `event: ${event}\ndata: ${JSON.stringify(outgoing)}\n\n`;
     const isJobEvent = event === 'job_added' || event === 'job_updated' || event === 'job_removed';
     let ownerId = data?.ownerAccountId || null;
     if (event === 'job_removed' && data?.id && ownerId === null) {
@@ -468,6 +565,8 @@ function createPrintServer({
         } else if (meta.accountId) {
           continue;
         }
+      } else if (targetAccountId) {
+        if (meta.accountId !== targetAccountId && meta.portalAccountId !== targetAccountId) continue;
       }
       res.write(payload);
     }
@@ -525,7 +624,9 @@ function createPrintServer({
     job.status = nextStatus;
     job.errorMessage = errorMessage;
 
-    const effectiveAutoDelete = getAppConfig ? getAppConfig().autoDelete : autoDelete;
+    const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
+    const cfg = resolveEffectiveConfig(rawCfg, job.ownerAccountId && accessStore ? accessStore.getAccountById(job.ownerAccountId) : null);
+    const effectiveAutoDelete = cfg.autoDelete !== undefined ? cfg.autoDelete : autoDelete;
     if ((nextStatus === 'printed' || nextStatus === 'rejected' || nextStatus === 'error') && effectiveAutoDelete) {
       const deleted = safeDeleteFile(job.filePath) || !fs.existsSync(job.filePath);
       if (deleted && !job.purgedAt) {
@@ -632,8 +733,7 @@ function createPrintServer({
       return res.status(403).json({ error: req.authBlockedError, expired: Boolean(req.authExpired) });
     }
     const lanIp = getLocalLanIp();
-    const cfg = getAppConfig ? getAppConfig() : { autoDelete };
-    const publicCfg = sanitizePublicConfig(cfg);
+    const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
 
     let targetAcc = null;
     if (req.query.token && accessStore) {
@@ -645,6 +745,9 @@ function createPrintServer({
     } else if (req.authAccount) {
       targetAcc = req.authAccount;
     }
+
+    const effectiveCfg = resolveEffectiveConfig(rawCfg, targetAcc);
+    const publicCfg = sanitizePublicConfig(effectiveCfg);
 
     const activeToken = targetAcc?.shopQrToken || sessionToken;
     const uploadUrl = `http://${lanIp}:${actualPort}/u/${activeToken}`;
@@ -660,6 +763,7 @@ function createPrintServer({
       image_to_pdf: true,
       smart_doc_enhancer: true,
       multi_page_nup: true,
+      custom_passport_count: false,
     };
     const activeFeatures = targetAcc?.mobileFeatures || defaultFeatures;
 
@@ -729,9 +833,10 @@ function createPrintServer({
   app.post('/api/session/rotate', (req, res) => handleRotateQr(req, res, false));
   app.post('/api/session/reset-qr', requireAuth(), (req, res) => handleRotateQr(req, res, true));
 
-  app.get('/api/config', (_req, res) => {
-    const cfg = getAppConfig ? getAppConfig() : { autoDelete };
-    res.json({ config: sanitizePublicConfig(cfg) });
+  app.get('/api/config', (req, res) => {
+    const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
+    const effCfg = resolveEffectiveConfig(rawCfg, req.authAccount);
+    res.json({ config: sanitizePublicConfig(effCfg) });
   });
 
   function stripAdminOnlyConfigFields(body) {
@@ -773,39 +878,73 @@ function createPrintServer({
     };
   }
 
-  app.post('/api/config', requireAuth(), async (req, res) => {
-    const body = deepMergeThemeConfig(getAppConfig ? getAppConfig() : {}, { ...(req.body || {}) });
-    // Non-Head-Admin users cannot modify global Supabase credentials, Closed-Access toggle, or Head Admin subscription config
+  async function handleUpdateConfig(req, res, isSettingsEndpoint = false) {
+    const rawCfg = getAppConfig ? getAppConfig() : {};
+    const body = { ...(req.body || {}) };
     if (req.authAccount?.role !== 'head_admin') {
       stripAdminOnlyConfigFields(body);
     }
-    if (typeof body.autoDelete === 'boolean') {
+    if (typeof body.autoDelete === 'boolean' && !req.authAccount) {
       autoDelete = body.autoDelete;
     }
+
+    if (req.authAccount && accessStore) {
+      const accountPatch = {};
+      const globalPatch = {};
+      for (const [k, v] of Object.entries(body)) {
+        if (ACCOUNT_SCOPED_CONFIG_KEYS.has(k)) {
+          accountPatch[k] = v;
+        } else {
+          globalPatch[k] = v;
+        }
+      }
+      let latestAcc = req.authAccount;
+      if (Object.keys(accountPatch).length > 0) {
+        if (accountPatch.theme && typeof accountPatch.theme === 'object') {
+          accountPatch.theme = {
+            ...accountPatch.theme,
+            showHeaderLogo: true,
+            showHeaderSubtitle: true,
+          };
+        }
+        const updRes = await accessStore.updateAccount(req.authAccount.id, {
+          settings: accountPatch,
+          shopName: accountPatch.shopName !== undefined ? sanitizeText(accountPatch.shopName, 80) : undefined,
+          rateBw: accountPatch.rateBwPerPage,
+          rateColor: accountPatch.rateColorPerPage,
+        });
+        if (updRes?.error) {
+          return res.status(updRes.statusCode || 400).json({ error: updRes.error });
+        }
+        latestAcc = updRes.account;
+      }
+      let latestBaseCfg = rawCfg;
+      if (Object.keys(globalPatch).length > 0 && req.authAccount.role === 'head_admin' && updateAppConfig) {
+        lastLocalConfigWriteAt = Date.now();
+        latestBaseCfg = await updateAppConfig(globalPatch);
+      }
+      const effCfg = resolveEffectiveConfig(latestBaseCfg, latestAcc);
+      const publicCfg = sanitizePublicConfig(effCfg);
+      broadcast('config_updated', { ...publicCfg, _targetAccountId: latestAcc.id });
+      if (isSettingsEndpoint) {
+        return res.json({ autoDelete: publicCfg.autoDelete, config: publicCfg, account: latestAcc });
+      }
+      return res.json({ config: publicCfg, account: latestAcc });
+    }
+
+    const legacyBody = deepMergeThemeConfig(rawCfg, body);
     lastLocalConfigWriteAt = Date.now();
-    const cfg = updateAppConfig ? await updateAppConfig(body) : { autoDelete };
+    const cfg = updateAppConfig ? await updateAppConfig(legacyBody) : { autoDelete };
     const publicCfg = sanitizePublicConfig(cfg);
     broadcast('config_updated', publicCfg);
-    if (req.authAccount?.role === 'head_admin' && accessStore?.pushGlobalConfig) {
-      accessStore.pushGlobalConfig(publicCfg, req.authAccount.username).then((sr) => {
-        if (sr?.version) lastPulledVersion = Math.max(lastPulledVersion, Number(sr.version));
-      }).catch(() => {});
+    if (isSettingsEndpoint) {
+      return res.json({ autoDelete: cfg.autoDelete, config: publicCfg });
     }
-    res.json({ config: publicCfg });
-  });
+    return res.json({ config: publicCfg });
+  }
 
-  app.post('/api/settings', requireAuth(), async (req, res) => {
-    const body = deepMergeThemeConfig(getAppConfig ? getAppConfig() : {}, { ...(req.body || {}) });
-    if (req.authAccount?.role !== 'head_admin') {
-      stripAdminOnlyConfigFields(body);
-    }
-    if (typeof body.autoDelete === 'boolean') {
-      autoDelete = body.autoDelete;
-    }
-    lastLocalConfigWriteAt = Date.now();
-    const cfg = updateAppConfig ? await updateAppConfig(body) : { autoDelete };
-    res.json({ autoDelete: cfg.autoDelete, config: sanitizePublicConfig(cfg) });
-  });
+  app.post('/api/config', requireAuth(), (req, res) => handleUpdateConfig(req, res, false));
+  app.post('/api/settings', requireAuth(), (req, res) => handleUpdateConfig(req, res, true));
 
   function buildRenewalInfo(acc, cfg = {}) {
     const feeInr =
@@ -1248,7 +1387,6 @@ function createPrintServer({
     lastLocalConfigWriteAt = Date.now();
     const cfg = updateAppConfig ? await updateAppConfig(body) : currentCfg;
     const publicCfg = sanitizePublicConfig(cfg);
-    broadcast('config_updated', publicCfg);
     if (publicCfg.appVersion?.updateAvailable) {
       broadcast('app_update_available', publicCfg.appVersion);
     }
@@ -1262,7 +1400,7 @@ function createPrintServer({
     res.json({ ok: true, config: publicCfg, appVersion: publicCfg.appVersion, sync: syncRes });
   });
 
-  app.post('/api/admin/pull-update', async (_req, res) => {
+  app.post('/api/admin/pull-update', async (req, res) => {
     if (!accessStore?.pullGlobalConfig) return res.json({ updated: false });
     const remote = await accessStore.pullGlobalConfig();
     if (!remote?.payload) return res.json({ updated: false });
@@ -1275,10 +1413,11 @@ function createPrintServer({
     const remoteCopy = { ...remote.payload };
     delete remoteCopy.installedAppVersion;
     delete remoteCopy.appVersion;
-    const mergedPayload = deepMergeThemeConfig(getAppConfig ? getAppConfig() : {}, remoteCopy);
-    const cfg = updateAppConfig ? await updateAppConfig(mergedPayload) : mergedPayload;
-    const publicCfg = sanitizePublicConfig(cfg);
-    broadcast('config_updated', publicCfg);
+    for (const k of ACCOUNT_SCOPED_CONFIG_KEYS) {
+      delete remoteCopy[k];
+    }
+    const cfg = updateAppConfig ? await updateAppConfig(remoteCopy) : getAppConfig ? getAppConfig() : {};
+    const publicCfg = sanitizePublicConfig(resolveEffectiveConfig(cfg, req.authAccount));
     if (publicCfg.appVersion?.updateAvailable) {
       broadcast('app_update_available', publicCfg.appVersion);
     }
@@ -1613,7 +1752,11 @@ function createPrintServer({
     }
 
     const id = crypto.randomBytes(6).toString('hex');
-    const cfg = getAppConfig ? getAppConfig() : {};
+    const rawCfg = getAppConfig ? getAppConfig() : {};
+    const ownerForCfg =
+      (source === 'qr' ? qrAccount : req.authAccount) ||
+      (accessStore ? accessStore.getAccountById('super-head-admin-root') : null);
+    const cfg = resolveEffectiveConfig(rawCfg, ownerForCfg);
 
     if (source === 'qr' && cfg.requireAccountLogin && accessStore) {
       const auth = accessStore.authenticate(req.body.accountUsername, req.body.accountPassword);
@@ -1657,7 +1800,24 @@ function createPrintServer({
       }
     }
 
-    const passportCount = parseInt(req.body.passportCount, 10) || 8;
+    const rawPassCount = parseInt(req.body.passportCount, 10) || 8;
+    const passportCount = Math.max(1, Math.min(40, rawPassCount));
+    const PRESET_PASSPORT_COUNTS = new Set([5, 6, 8, 10, 12, 15]);
+    const isCustomPassport =
+      toolType === 'passport' &&
+      (req.body.passportCustom === 'true' ||
+        req.body.passportCustom === true ||
+        !PRESET_PASSPORT_COUNTS.has(passportCount));
+    if (isCustomPassport) {
+      const targetFlags = qrAccount?.mobileFeatures || req.authAccount?.mobileFeatures || {};
+      const isHeadAdminDesktop = source !== 'qr' && req.authAccount?.role === 'head_admin';
+      if (!isHeadAdminDesktop && targetFlags.custom_passport_count !== true) {
+        safeDeleteFile(req.file.path);
+        return res.status(403).json({
+          error: 'Custom passport photo count requires Head Admin / Shop approval.',
+        });
+      }
+    }
 
     const pageCount = await countJobPages(req.file.path, effectiveMime, pageRange);
     const effectiveRatesCfg = qrAccount
@@ -1748,7 +1908,10 @@ function createPrintServer({
   app.post('/api/jobs/:id/razorpay-order', async (req, res) => {
     const job = jobs.get(req.params.id);
     if (!job) return res.status(404).json({ error: 'Job not found' });
-    const cfg = getAppConfig ? getAppConfig() : {};
+    const ownerAcc = accessStore
+      ? accessStore.getAccountById(job.ownerAccountId || 'super-head-admin-root')
+      : null;
+    const cfg = resolveEffectiveConfig(getAppConfig ? getAppConfig() : {}, ownerAcc);
     if (!cfg.razorpayKeyId || !cfg.razorpayKeySecret) {
       return res.status(400).json({ error: 'Razorpay API keys are not configured in Admin Profile.' });
     }
@@ -1790,7 +1953,10 @@ function createPrintServer({
   app.post('/api/jobs/:id/razorpay-verify', (req, res) => {
     const job = jobs.get(req.params.id);
     if (!job) return res.status(404).json({ error: 'Job not found' });
-    const cfg = getAppConfig ? getAppConfig() : {};
+    const ownerAcc = accessStore
+      ? accessStore.getAccountById(job.ownerAccountId || 'super-head-admin-root')
+      : null;
+    const cfg = resolveEffectiveConfig(getAppConfig ? getAppConfig() : {}, ownerAcc);
 
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     const valid = verifyRazorpaySignature(

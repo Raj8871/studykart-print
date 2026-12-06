@@ -654,8 +654,10 @@ async function runTests() {
     assert.strictEqual(themeSavedCfg.theme.canvasBg, '#FFFFFF');
     assert.strictEqual(themeSavedCfg.theme.showHeaderLogo, true);
     assert.strictEqual(themeSavedCfg.theme.showHeaderSubtitle, true);
-    const cfgCheck = (await (await fetch(`${baseUrl}/api/config`)).json()).config;
+    const cfgCheck = (await (await fetch(`${baseUrl}/api/config`, { headers: adminAuthHeaders })).json()).config;
     assert.strictEqual(cfgCheck.theme.canvasBg, '#FFFFFF');
+    const studentCfgCheck = (await (await fetch(`${baseUrl}/api/config`, { headers: studentHeaders })).json()).config;
+    assert.notStrictEqual(studentCfgCheck.theme.canvasBg, '#FFFFFF', 'Shop accounts must remain isolated from Head Admin theme');
 
     // Strict Multi-User Job & File Isolation (Shop A vs Head Admin)
     const isolatedForm = new FormData();
@@ -838,6 +840,109 @@ async function runTests() {
     const applyVerData = await applyVerRes.json();
     assert.strictEqual(applyVerData.appliedVersion, '1.0.1');
     assert.strictEqual(applyVerData.appVersion.updateAvailable, false);
+
+    // Custom Passport Photo Count (Admin Approval Gate) + Cropper & 5-Per-Row A4 UI Checks
+    const stylesCssSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
+    const appJsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert.ok(indexHtmlSrc.includes('id="deskQuickDropzone"') && indexHtmlSrc.includes('class="support-composer-bar"'), 'Support composer and desktop dropzone UI must exist');
+    assert.ok(stylesCssSrc.includes('.desk-dropzone') && stylesCssSrc.includes('.support-pane-card'), 'Polished Support and Dropzone CSS styles must exist');
+    assert.ok(mobUiHtml.includes('id="mobileFileDropzone"') && mobUiHtml.includes('id="mPassCustomWrap"'), 'Mobile polished dropzone and custom passport wrapper must exist');
+    assert.ok(appJsSrc.includes("deskCrop.side = 'passport'") && appJsSrc.includes("if (sheet === 'A4') {\n    const cols = 5;") || appJsSrc.includes("if (sheet === 'A4') {\r\n    const cols = 5;"), 'Desktop passport cropper and 5-column A4 grid must be wired');
+    assert.ok(mobUiHtml.includes("mIdCrop.side = 'passport'") && mobUiHtml.includes('const cols = 5;'), 'Mobile passport cropper and 5-column A4 grid must be wired');
+
+    const freshAccRes = await fetch(`${baseUrl}/api/admin/accounts/${account.id}`, { headers: adminAuthHeaders });
+    const freshAcc = (await freshAccRes.json()).account;
+    assert.strictEqual(freshAcc.mobileFeatures.custom_passport_count, false, 'custom_passport_count must default to false');
+
+    const samplePassPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64'
+    );
+
+    // Preset 5-photo single A4 row succeeds even before custom_passport_count approval (Rate: 25)
+    const passFormPreset5 = new FormData();
+    passFormPreset5.append('file', new Blob([samplePassPng], { type: 'image/png' }), 'pass5.png');
+    passFormPreset5.append('toolType', 'passport');
+    passFormPreset5.append('passportCount', '5');
+    passFormPreset5.append('paperSize', 'A4');
+    const preset5Res = await fetch(`${baseUrl}/api/upload/${freshAcc.shopQrToken}`, { method: 'POST', body: passFormPreset5 });
+    assert.strictEqual(preset5Res.status, 201);
+    const preset5Data = await preset5Res.json();
+    assert.strictEqual(preset5Data.job.amountInr, 25);
+
+    // Unapproved custom passport upload must return 403
+    const passFormDenied = new FormData();
+    passFormDenied.append('file', new Blob([samplePassPng], { type: 'image/png' }), 'pass.png');
+    passFormDenied.append('toolType', 'passport');
+    passFormDenied.append('passportCount', '17');
+    passFormDenied.append('passportCustom', 'true');
+    passFormDenied.append('paperSize', 'A4');
+    const deniedCustomRes = await fetch(`${baseUrl}/api/upload/${freshAcc.shopQrToken}`, { method: 'POST', body: passFormDenied });
+    assert.strictEqual(deniedCustomRes.status, 403);
+
+    // Admin approves custom_passport_count -> mobile session reflects it & custom count upload succeeds with dynamic pricing
+    const toggleCustomRes = await fetch(`${baseUrl}/api/admin/accounts/${account.id}`, {
+      method: 'PATCH',
+      headers: adminAuthHeaders,
+      body: JSON.stringify({
+        mobileFeatures: { ...freshAcc.mobileFeatures, custom_passport_count: true },
+      }),
+    });
+    assert.strictEqual(toggleCustomRes.status, 200);
+    const updatedSes = await (await fetch(`${baseUrl}/api/session?token=${encodeURIComponent(freshAcc.shopQrToken)}`)).json();
+    assert.strictEqual(updatedSes.mobileFeatures.custom_passport_count, true);
+
+    const passFormOk = new FormData();
+    passFormOk.append('file', new Blob([samplePassPng], { type: 'image/png' }), 'pass-custom.png');
+    passFormOk.append('toolType', 'passport');
+    passFormOk.append('passportCount', '17');
+    passFormOk.append('passportCustom', 'true');
+    passFormOk.append('paperSize', 'A4');
+    const allowedCustomRes = await fetch(`${baseUrl}/api/upload/${freshAcc.shopQrToken}`, { method: 'POST', body: passFormOk });
+    assert.strictEqual(allowedCustomRes.status, 201);
+    const allowedCustomData = await allowedCustomRes.json();
+    assert.strictEqual(allowedCustomData.job.amountInr, 85);
+
+    // Per-Account Complete Isolation + Duplex Toggle Persistence (No cross-ID leak, No ON/OFF snap-back)
+    assert.ok(appJsSrc.includes("getElementById('defaultDuplexToggle').addEventListener('change'"), 'defaultDuplexToggle must save immediately on change');
+    assert.ok(appJsSrc.includes('if (!state.authToken && window.electronAPI?.getConfig)'), '6s loadPrinters poll must NOT overwrite authenticated user config');
+    const shopAHdrs = { Authorization: `Bearer ${subVerifyData.token}`, 'Content-Type': 'application/json' };
+    const shopACfgSave = await fetch(`${baseUrl}/api/config`, {
+      method: 'POST',
+      headers: shopAHdrs,
+      body: JSON.stringify({
+        defaultDuplex: true,
+        rateBwPerPage: 7,
+        upiId: 'shop-isolated@upi',
+        paymentMode: 'upi',
+        theme: { fontFamily: 'Mono', primaryColor: '#dc2626' },
+      }),
+    });
+    assert.strictEqual(shopACfgSave.status, 200);
+    const shopAData = await shopACfgSave.json();
+    assert.strictEqual(shopAData.config.defaultDuplex, true);
+    assert.strictEqual(shopAData.config.theme.fontFamily, 'Mono');
+    assert.strictEqual(shopAData.config.rateBwPerPage, 7);
+
+    // Turning defaultDuplex OFF must stay OFF cleanly
+    const shopADuplexOff = await fetch(`${baseUrl}/api/config`, {
+      method: 'POST',
+      headers: shopAHdrs,
+      body: JSON.stringify({ defaultDuplex: false }),
+    });
+    assert.strictEqual(shopADuplexOff.status, 200);
+    const shopAVerifyGet = await (await fetch(`${baseUrl}/api/config`, { headers: { Authorization: `Bearer ${subVerifyData.token}` } })).json();
+    assert.strictEqual(shopAVerifyGet.config.defaultDuplex, false, 'defaultDuplex must stay OFF after toggle');
+    assert.strictEqual(shopAVerifyGet.config.theme.fontFamily, 'Mono', 'Account A font must remain persisted');
+
+    // Head Admin & other accounts must NOT inherit Account A font, color, duplex, or UPI settings!
+    const adminCfgRes = await (await fetch(`${baseUrl}/api/config`, { headers: adminAuthHeaders })).json();
+    assert.notStrictEqual(adminCfgRes.config.theme.fontFamily, 'Mono', 'Other IDs must stay isolated from Account A font');
+    assert.notStrictEqual(adminCfgRes.config.theme.primaryColor, '#dc2626', 'Other IDs must stay isolated from Account A color');
+    assert.notStrictEqual(adminCfgRes.config.upiId, 'shop-isolated@upi', 'Other IDs must stay isolated from Account A UPI');
+    const shopASesPub = await (await fetch(`${baseUrl}/api/session?token=${encodeURIComponent(freshAcc.shopQrToken)}`)).json();
+    assert.strictEqual(shopASesPub.config.theme.fontFamily, 'Mono');
+    assert.strictEqual(shopASesPub.config.defaultDuplex, false);
 
     // Brute-force login rate limiting (must return 429 after 8 failed attempts)
     for (let i = 0; i < 8; i++) {

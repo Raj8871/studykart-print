@@ -146,19 +146,72 @@
       background: #ffffff;
       color: #0f172a;
     }
-    input[type="file"] { padding-top: 9px; }
+    input[type="file"] {
+      height: auto;
+      padding: 9px 12px;
+      border: 1.5px dashed #93c5fd;
+      background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    input[type="file"]::file-selector-button {
+      background: #0284c7;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 12px;
+      margin-right: 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
     input:focus, select:focus {
       outline: none;
       border-color: #0284c7;
       box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
     }
     .dropzone {
-      border: 2px dashed #cbd5e1;
-      border-radius: 10px;
-      padding: 20px 12px;
+      border: 2px dashed #93c5fd;
+      border-radius: 14px;
+      padding: 24px 14px;
       text-align: center;
-      background: #f8fafc;
+      background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
       cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: #0284c7;
+      background: linear-gradient(135deg, #e0f2fe 0%, #eff6ff 100%);
+      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.14);
+    }
+    .dropzone-icon {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 8px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid #bae6fd;
+      color: #0284c7;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.08);
+    }
+    .dropzone-pills {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .dropzone-pills span {
+      font-size: 10px;
+      font-weight: 700;
+      color: #0369a1;
+      background: #ffffff;
+      border: 1px solid #bae6fd;
+      padding: 2px 8px;
+      border-radius: 999px;
     }
     .row {
       display: grid;
@@ -340,9 +393,13 @@
         <form id="uploadForm">
           <div class="field">
             <label>Choose PDF or Photo</label>
-            <div class="dropzone" onclick="document.getElementById('fileInput').click()">
-              <div id="fileLabel" style="font-weight:700; color:#1e293b;">Tap to select PDF, JPG, or PNG</div>
-              <div style="font-size:11px; color:#64748b; margin-top:3px;">Images can be cropped &amp; rotated before printing</div>
+            <div class="dropzone" id="mobileFileDropzone" onclick="document.getElementById('fileInput').click()">
+              <div class="dropzone-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <div id="fileLabel" style="font-weight:700; color:#0f172a; font-size:14px;">Tap or drop PDF, JPG, or PNG</div>
+              <div style="font-size:11.5px; color:#64748b; margin-top:3px;">Images open instant crop &amp; rotate controls before printing</div>
+              <div class="dropzone-pills"><span>PDF</span><span>JPG</span><span>PNG</span><span>Live Preview</span></div>
               <input type="file" id="fileInput" accept=".pdf,image/*" required hidden />
             </div>
           </div>
@@ -517,7 +574,7 @@
     <section id="panel-passport" class="panel">
       <div class="card">
         <div class="field">
-          <label for="mPassInput">Select Portrait Photo</label>
+          <label for="mPassInput">Select Portrait Photo <span style="font-size:11px; color:#0284c7; font-weight:600;">(Opens Crop &amp; Rotate)</span></label>
           <input type="file" id="mPassInput" accept="image/*" />
         </div>
         <div class="row">
@@ -525,17 +582,25 @@
             <label for="mPassSheet">Sheet Size</label>
             <select id="mPassSheet">
               <option value="4x6">4&times;6 Photo Sheet</option>
-              <option value="A4">A4 Sheet</option>
+              <option value="A4">A4 Sheet (5 Photos / Row)</option>
             </select>
           </div>
           <div class="field">
             <label for="mPassCount">Photo Count</label>
             <select id="mPassCount">
+              <option value="5">5 Photos (1 Row A4)</option>
               <option value="6">6 Photos</option>
               <option value="8" selected>8 Photos</option>
+              <option value="10">10 Photos (2 Rows A4)</option>
               <option value="12">12 Photos</option>
+              <option value="15">15 Photos (3 Rows A4)</option>
+              <option value="custom" id="optMobPassCustom" style="display:none;">Custom Count...</option>
             </select>
           </div>
+        </div>
+        <div class="field" id="mPassCustomWrap" style="display:none;">
+          <label for="mPassCustomCount">Enter Custom Photo Count (1&ndash;40)</label>
+          <input type="number" id="mPassCustomCount" min="1" max="40" value="10" />
         </div>
         <canvas id="mPassCanvas" class="preview-canvas" width="1200" height="1800"></canvas>
         <div class="row">
@@ -842,6 +907,7 @@
       image_to_pdf: true,
       smart_doc_enhancer: true,
       multi_page_nup: true,
+      custom_passport_count: false,
     };
     const TAB_FEATURE_MAP = {
       idcard: 'id_card_a4',
@@ -851,6 +917,15 @@
       nup: 'multi_page_nup',
     };
 
+    function getMobilePassportCountInfo() {
+      const selEl = document.getElementById('mPassCount');
+      const customEl = document.getElementById('mPassCustomCount');
+      if (selEl?.value === 'custom' && activeMobileFeatures.custom_passport_count === true) {
+        return { count: Math.max(1, Math.min(40, parseInt(customEl?.value, 10) || 1)), isCustom: true };
+      }
+      return { count: Math.max(1, Math.min(40, parseInt(selEl?.value, 10) || 8)), isCustom: false };
+    }
+
     function applyMobileFeatureFlags(flags = {}) {
       activeMobileFeatures = {
         id_card_a4: flags.id_card_a4 !== false,
@@ -858,7 +933,20 @@
         image_to_pdf: flags.image_to_pdf !== false,
         smart_doc_enhancer: flags.smart_doc_enhancer !== false,
         multi_page_nup: flags.multi_page_nup !== false,
+        custom_passport_count: flags.custom_passport_count === true,
       };
+      const optCustom = document.getElementById('optMobPassCustom');
+      const passSel = document.getElementById('mPassCount');
+      const customWrap = document.getElementById('mPassCustomWrap');
+      if (optCustom) optCustom.style.display = activeMobileFeatures.custom_passport_count ? '' : 'none';
+      if (!activeMobileFeatures.custom_passport_count && passSel && passSel.value === 'custom') {
+        passSel.value = '8';
+      }
+      if (customWrap && passSel) {
+        customWrap.style.display = activeMobileFeatures.custom_passport_count && passSel.value === 'custom' ? 'block' : 'none';
+      }
+      renderMobilePass();
+      updatePricePreviews();
       let needsFallback = false;
       document.querySelectorAll('#mobileTabsNav .tab-btn[data-feature-key]').forEach((btn) => {
         const key = btn.dataset.featureKey;
@@ -896,6 +984,14 @@
       }
       if (theme.baseFontSizePx) {
         document.body.style.fontSize = `${theme.baseFontSizePx}px`;
+      }
+      if (theme.fontFamily) {
+        document.body.style.fontFamily =
+          theme.fontFamily === 'Mono'
+            ? "'JetBrains Mono', Consolas, monospace"
+            : theme.fontFamily === 'System'
+            ? "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+            : "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       }
       let dyn = document.getElementById('dynamicMobileTheme');
       if (!dyn) {
@@ -995,9 +1091,16 @@
       document.getElementById('idPriceVal').textContent = `₹${(shopCfg.rateSpecialSheet * idCopies).toFixed(0)}`;
 
       const pCopies = Math.max(1, parseInt(document.getElementById('mPassCopies').value, 10) || 1);
-      const pCount = parseInt(document.getElementById('mPassCount').value, 10);
-      const pRate = pCount === 6 ? shopCfg.ratePassport6 : pCount === 12 ? shopCfg.ratePassport12 : shopCfg.ratePassport8;
-      document.getElementById('passPriceVal').textContent = `₹${(pRate * pCopies).toFixed(0)}`;
+      const { count: pCount } = getMobilePassportCountInfo();
+      const pRate =
+        pCount === 6
+          ? shopCfg.ratePassport6
+          : pCount === 8
+          ? shopCfg.ratePassport8
+          : pCount === 12
+          ? shopCfg.ratePassport12
+          : Math.max(10, Math.round((shopCfg.ratePassport6 / 6) * pCount));
+      document.getElementById('passPriceVal').textContent = `₹${(pRate * pCopies).toFixed(0)} (${pCount}p)`;
 
       const pdfCopies = Math.max(1, parseInt(document.getElementById('mPdfCopies').value, 10) || 1);
       const pdfPages = Math.max(1, (document.getElementById('mPdfImages').files || []).length);
@@ -1005,7 +1108,7 @@
       document.getElementById('pdfPriceVal').textContent = `₹${(pdfRate * pdfPages * pdfCopies).toFixed(0)}`;
     }
 
-    ['colorMode', 'copies', 'pageRange', 'mIdCopies', 'mPassCopies', 'mPassCount', 'mPdfCopies', 'mPdfColor', 'mPdfImages'].forEach((id) => {
+    ['colorMode', 'copies', 'pageRange', 'mIdCopies', 'mPassCopies', 'mPassCount', 'mPassCustomCount', 'mPdfCopies', 'mPdfColor', 'mPdfImages'].forEach((id) => {
       document.getElementById(id).addEventListener('change', updatePricePreviews);
       document.getElementById(id).addEventListener('input', updatePricePreviews);
     });
@@ -1378,6 +1481,18 @@
     // Tab 1: Direct File Upload + Cropper + PDF Page Preview List
     const fileInput = document.getElementById('fileInput');
     const fileLabel = document.getElementById('fileLabel');
+    const mobileDropzone = document.getElementById('mobileFileDropzone');
+    if (mobileDropzone) {
+      ['dragenter', 'dragover'].forEach((ev) => mobileDropzone.addEventListener(ev, (e) => { e.preventDefault(); mobileDropzone.classList.add('dragover'); }));
+      ['dragleave', 'drop'].forEach((ev) => mobileDropzone.addEventListener(ev, (e) => { e.preventDefault(); mobileDropzone.classList.remove('dragover'); }));
+      mobileDropzone.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        if (dt?.files?.length) {
+          fileInput.files = dt.files;
+          fileInput.dispatchEvent(new Event('change'));
+        }
+      });
+    }
     fileInput.addEventListener('change', async () => {
       const f = fileInput.files?.[0];
       fileLabel.textContent = f ? `${f.name} (${(f.size / 1024).toFixed(1)} KB)` : 'Tap to select PDF, JPG, or PNG';
@@ -1565,10 +1680,30 @@
       }
       drawMobIdCropCanvas();
     });
+    function computeMobCenteredAspectRect(imgW, imgH, targetAspect = 35 / 45) {
+      const srcAspect = imgW / Math.max(1, imgH);
+      let w = 0.86, h = 0.86;
+      if (srcAspect > targetAspect) {
+        h = 0.88;
+        w = Math.min(0.94, (h * targetAspect) / srcAspect);
+      } else {
+        w = 0.88;
+        h = Math.min(0.94, (w * srcAspect) / targetAspect);
+      }
+      return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+    }
+
     window.addEventListener('pointerup', () => { mIdCrop.dragMode = null; });
     document.getElementById('btnRotateMobIdCrop').addEventListener('click', () => {
       mIdCrop.rotation = (mIdCrop.rotation + 90) % 360;
-      mIdCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+      if (mIdCrop.side === 'passport' && mIdCrop.img) {
+        const odd = mIdCrop.rotation % 180 !== 0;
+        const rw = odd ? mIdCrop.img.height : mIdCrop.img.width;
+        const rh = odd ? mIdCrop.img.width : mIdCrop.img.height;
+        mIdCrop.rect = computeMobCenteredAspectRect(rw, rh, 35 / 45);
+      } else {
+        mIdCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+      }
       drawMobIdCropCanvas();
     });
     document.getElementById('btnCancelMobIdCrop').addEventListener('click', () => {
@@ -1593,9 +1728,16 @@
 
       const cropped = new Image();
       cropped.onload = () => {
-        if (mIdCrop.side === 'front') mIdFrontImg = cropped;
-        else mIdBackImg = cropped;
-        renderMobileId();
+        if (mIdCrop.side === 'front') {
+          mIdFrontImg = cropped;
+          renderMobileId();
+        } else if (mIdCrop.side === 'back') {
+          mIdBackImg = cropped;
+          renderMobileId();
+        } else if (mIdCrop.side === 'passport') {
+          mPassImg = cropped;
+          renderMobilePass();
+        }
         document.getElementById('mIdCropModal').style.display = 'none';
       };
       cropped.src = out.toDataURL('image/png');
@@ -1736,10 +1878,48 @@
     });
 
     // Tab 3: Mobile Passport Photo Sheet
+    function getMobPassGridMetrics(sheet, count, canvasW, canvasH) {
+      if (sheet === 'A4') {
+        const cols = 5;
+        const rows = Math.max(1, Math.ceil(count / cols));
+        let photoW = 204;
+        let photoH = Math.round((photoW * 4.5) / 3.5);
+        let gap = 18;
+        let startY = 50;
+        if (rows > 6) {
+          gap = 14;
+          startY = 36;
+          const maxH = Math.floor((canvasH - 72 - (rows - 1) * gap) / rows);
+          photoH = Math.min(262, maxH);
+          photoW = Math.round((photoH * 3.5) / 4.5);
+        }
+        const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+        return { cols, photoW, photoH, gap, startX, startY };
+      }
+      if (count <= 12) {
+        const cols = 3;
+        const photoW = 310;
+        const photoH = Math.round((photoW * 4.5) / 3.5);
+        const gap = 26;
+        const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+        return { cols, photoW, photoH, gap, startX, startY: 80 };
+      }
+      const cols = count <= 20 ? 4 : 5;
+      const rows = Math.max(1, Math.ceil(count / cols));
+      const gap = 16;
+      const startY = 44;
+      const maxH = Math.floor((canvasH - 88 - (rows - 1) * gap) / rows);
+      const maxW = Math.floor((canvasW - 88 - (cols - 1) * gap) / cols);
+      const photoW = Math.min(maxW, Math.round((maxH * 3.5) / 4.5));
+      const photoH = Math.round((photoW * 4.5) / 3.5);
+      const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+      return { cols, photoW, photoH, gap, startX, startY };
+    }
+
     function renderMobilePass() {
       const canvas = document.getElementById('mPassCanvas');
       const sheet = document.getElementById('mPassSheet').value;
-      const count = parseInt(document.getElementById('mPassCount').value, 10);
+      const { count } = getMobilePassportCountInfo();
       canvas.width = sheet === 'A4' ? 1240 : 1200;
       canvas.height = sheet === 'A4' ? 1754 : 1800;
 
@@ -1747,12 +1927,7 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      const photoW = sheet === 'A4' ? 248 : 310;
-      const photoH = Math.round((photoW * 4.5) / 3.5);
-      const cols = sheet === 'A4' ? 4 : 3;
-      const gap = 26;
-      const startX = (canvas.width - (cols * photoW + (cols - 1) * gap)) / 2;
-      const startY = 80;
+      const { cols, photoW, photoH, gap, startX, startY } = getMobPassGridMetrics(sheet, count, canvas.width, canvas.height);
 
       for (let i = 0; i < count; i++) {
         const col = i % cols, row = Math.floor(i / cols);
@@ -1778,14 +1953,31 @@
     }
 
     document.getElementById('mPassInput').addEventListener('change', async (e) => {
-      if (e.target.files?.[0]) { mPassImg = await loadImg(e.target.files[0]); renderMobilePass(); }
+      if (e.target.files?.[0]) {
+        const img = await loadImg(e.target.files[0]);
+        mIdCrop.img = img;
+        mIdCrop.side = 'passport';
+        mIdCrop.rotation = 0;
+        mIdCrop.rect = computeMobCenteredAspectRect(img.width, img.height, 35 / 45);
+        document.getElementById('mIdCropTitle').textContent = 'Crop Passport Photo (3.5 × 4.5 cm)';
+        drawMobIdCropCanvas();
+        document.getElementById('mIdCropModal').style.display = 'flex';
+      }
     });
     document.getElementById('mPassSheet').addEventListener('change', renderMobilePass);
-    document.getElementById('mPassCount').addEventListener('change', renderMobilePass);
+    document.getElementById('mPassCount').addEventListener('change', () => {
+      const wrap = document.getElementById('mPassCustomWrap');
+      if (wrap) {
+        wrap.style.display = document.getElementById('mPassCount').value === 'custom' && activeMobileFeatures.custom_passport_count ? 'block' : 'none';
+      }
+      renderMobilePass();
+    });
+    document.getElementById('mPassCustomCount')?.addEventListener('input', renderMobilePass);
+    document.getElementById('mPassCustomCount')?.addEventListener('change', renderMobilePass);
     document.getElementById('mPassColor').addEventListener('change', renderMobilePass);
     document.getElementById('btnSendMobilePass').addEventListener('click', () => {
       const sheet = document.getElementById('mPassSheet').value;
-      const count = parseInt(document.getElementById('mPassCount').value, 10);
+      const { count, isCustom } = getMobilePassportCountInfo();
       document.getElementById('mPassCanvas').toBlob((blob) => {
         if (!blob) return;
         submitJobBlob(
@@ -1797,6 +1989,7 @@
             paperSize: sheet,
             toolType: 'passport',
             passportCount: count,
+            passportCustom: isCustom ? 'true' : 'false',
           },
           document.getElementById('btnSendMobilePass'),
           'Send Passport Sheet to Print'

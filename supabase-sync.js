@@ -26,6 +26,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     image_to_pdf: true,
     smart_doc_enhancer: true,
     multi_page_nup: true,
+    custom_passport_count: false,
   };
 
   function normalizeMobileFeatures(flags = {}) {
@@ -35,7 +36,17 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       image_to_pdf: flags.image_to_pdf !== false,
       smart_doc_enhancer: flags.smart_doc_enhancer !== false,
       multi_page_nup: flags.multi_page_nup !== false,
+      custom_passport_count: Boolean(flags.custom_passport_count),
     };
+  }
+
+  function sanitizeAccountSettings(raw = {}) {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = { ...raw };
+    if (raw.theme && typeof raw.theme === 'object') {
+      out.theme = { ...raw.theme };
+    }
+    return out;
   }
 
   function hashSecret(secret) {
@@ -104,6 +115,13 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     }
     if (!acc.mobileFeatures) {
       acc.mobileFeatures = { ...DEFAULT_MOBILE_FEATURES };
+      migrated = true;
+    }
+    if (!acc.settings || typeof acc.settings !== 'object') {
+      acc.settings =
+        acc.mobileFeatures?._shopSettings && typeof acc.mobileFeatures._shopSettings === 'object'
+          ? sanitizeAccountSettings(acc.mobileFeatures._shopSettings)
+          : {};
       migrated = true;
     }
   }
@@ -228,6 +246,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       shopLogo: acc.shopLogo || '',
       shopQrToken: acc.shopQrToken || '',
       mobileFeatures: normalizeMobileFeatures(acc.mobileFeatures),
+      settings: sanitizeAccountSettings(acc.settings),
       rateBw: Number(acc.rateBw ?? 2),
       rateColor: Number(acc.rateColor ?? 10),
       rateDuplex: Number(acc.rateDuplex ?? 1.5),
@@ -306,6 +325,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       shopLogo: cleanLogo,
       shopQrToken: generateShopQrToken(),
       mobileFeatures: { ...DEFAULT_MOBILE_FEATURES },
+      settings: {},
       rateBw: Math.max(0, Number(rateBw ?? 2)),
       rateColor: Math.max(0, Number(rateColor ?? 10)),
       rateDuplex: Math.max(0, Number(rateDuplex ?? 1.5)),
@@ -362,6 +382,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       rateColor,
       rateDuplex,
       mobileFeatures,
+      settings,
       resetQrToken,
     }
   ) {
@@ -453,7 +474,22 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         ...(acc.mobileFeatures || DEFAULT_MOBILE_FEATURES),
         ...mobileFeatures,
       });
-      supaPatch.mobile_features = acc.mobileFeatures;
+      supaPatch.mobile_features = {
+        ...acc.mobileFeatures,
+        ...(acc.settings && Object.keys(acc.settings).length ? { _shopSettings: acc.settings } : {}),
+      };
+    }
+    if (settings && typeof settings === 'object') {
+      const prev = sanitizeAccountSettings(acc.settings);
+      const next = { ...prev, ...settings };
+      if (settings.theme && typeof settings.theme === 'object') {
+        next.theme = { ...(prev.theme || {}), ...settings.theme };
+      }
+      acc.settings = sanitizeAccountSettings(next);
+      supaPatch.mobile_features = {
+        ...normalizeMobileFeatures(acc.mobileFeatures),
+        _shopSettings: acc.settings,
+      };
     }
     if (resetQrToken === true) {
       acc.shopQrToken = generateShopQrToken();

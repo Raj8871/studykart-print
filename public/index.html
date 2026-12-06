@@ -123,11 +123,20 @@
               <p class="card-sub" style="margin:2px 0 0;">Live customer uploads, page counts, payments &amp; print jobs</p>
             </div>
             <div class="btn-row">
-              <label class="btn" style="display:inline-flex;align-items:center;gap:6px;">
+              <label class="btn btn-primary btn-sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
                 + Add Local File
                 <input type="file" id="localQuickUpload" accept=".pdf,image/*" hidden />
               </label>
             </div>
+          </div>
+
+          <div id="deskQuickDropzone" class="desk-dropzone" onclick="document.getElementById('localQuickUpload').click()">
+            <div class="desk-dropzone-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div style="font-size:13.5px; font-weight:700; color:#0f172a;">Drop PDF or Photo here to add straight to queue</div>
+            <div style="font-size:11.5px; color:#64748b;">Or click to browse local files directly without internet</div>
+            <div class="desk-dropzone-pills"><span>PDF</span><span>JPG</span><span>PNG</span><span>WEBP</span></div>
           </div>
 
           <div id="queueList" class="queue-list">
@@ -230,23 +239,31 @@
           <p class="card-sub">Generates 3.5 &times; 4.5 cm passport photos with cut borders on A4 or 4&times;6 sheets.</p>
 
           <div class="field">
-            <label for="passPhotoInput">Upload Portrait Photo</label>
+            <label for="passPhotoInput">Upload Portrait Photo <span style="font-size:11px; color:#0284c7; font-weight:600;">(Opens Cropper &amp; Rotate 90&deg;)</span></label>
             <input type="file" id="passPhotoInput" accept="image/*" />
           </div>
           <div class="field">
             <label for="passSheetSize">Sheet Paper Size</label>
             <select id="passSheetSize">
               <option value="4x6">4&times;6 Photo Sheet (1200 &times; 1800 px)</option>
-              <option value="A4">A4 Sheet (2480 &times; 3508 px)</option>
+              <option value="A4">A4 Sheet (5 Photos / Row)</option>
             </select>
           </div>
           <div class="field">
             <label for="passCount">Number of Photos</label>
             <select id="passCount">
+              <option value="5">5 Photos (1 Row on A4)</option>
               <option value="6">6 Photos</option>
               <option value="8" selected>8 Photos</option>
+              <option value="10">10 Photos (2 Rows on A4)</option>
               <option value="12">12 Photos</option>
+              <option value="15">15 Photos (3 Rows on A4)</option>
+              <option value="custom" id="optDeskPassCustom" style="display:none;">Custom Count...</option>
             </select>
+          </div>
+          <div class="field" id="passCustomWrap" style="display:none;">
+            <label for="passCustomCount">Custom Photo Count (1&ndash;40, Admin Approved)</label>
+            <input type="number" id="passCustomCount" min="1" max="40" value="10" />
           </div>
           <div class="field">
             <label>
@@ -512,9 +529,13 @@
                     <span>Smart Document Enhancer (Magic B&amp;W)</span>
                     <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="smart_doc_enhancer" checked /><span class="slider-44"></span></label>
                   </div>
-                  <div class="feature-toggle-item" style="margin-bottom:0;">
+                  <div class="feature-toggle-item">
                     <span>Multi-Page Notes Saver (N-up)</span>
                     <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item" style="margin-bottom:0;">
+                    <span>Allow Custom Passport Photo Count</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="custom_passport_count" /><span class="slider-44"></span></label>
                   </div>
                 </div>
                 <div>
@@ -1012,9 +1033,13 @@
                   <span>Smart Document Enhancer (Magic B&amp;W)</span>
                   <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="smart_doc_enhancer" checked /><span class="slider-44"></span></label>
                 </div>
-                <div class="feature-toggle-item" style="margin-bottom:0;">
+                <div class="feature-toggle-item">
                   <span>Multi-Page Notes Saver (N-up)</span>
                   <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item" style="margin-bottom:0;">
+                  <span>Allow Custom Passport Photo Count</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="custom_passport_count" /><span class="slider-44"></span></label>
                 </div>
               </div>
               <div>
@@ -1191,43 +1216,51 @@
       </div>
 
       <div class="support-split">
-        <div class="card">
-          <div id="newTicketBox" style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:14px;">
-            <h4 style="margin:0 0 8px; font-size:13px;">Start New Support Request</h4>
+        <div class="card support-pane-card">
+          <div id="newTicketBox" class="support-new-box">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+              <h4 style="margin:0; font-size:13.5px; color:#0f172a;">Start New Support Request</h4>
+              <span style="font-size:10px; font-weight:700; color:#0284c7; background:#e0f2fe; padding:2px 8px; border-radius:999px;">Direct Helpdesk</span>
+            </div>
             <div class="field">
               <label for="newTicketSubject">Subject</label>
               <input type="text" id="newTicketSubject" placeholder="Briefly describe your issue" />
             </div>
             <div class="field">
               <label for="newTicketMessage">Initial Message</label>
-              <textarea id="newTicketMessage" rows="3" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-family:inherit; font-size:13px;" placeholder="Explain what happened..."></textarea>
+              <textarea id="newTicketMessage" rows="3" style="width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; font-family:inherit; font-size:13px;" placeholder="Explain what happened..."></textarea>
             </div>
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
-              <label class="btn btn-sm" style="margin:0; cursor:pointer; display:inline-flex; align-items:center;">
-                Attach Screenshot
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; background:#ffffff; border:1px dashed #cbd5e1; border-radius:8px; padding:7px 10px;">
+              <label class="btn btn-sm" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; background:#eff6ff; color:#0369a1; border-color:#bae6fd;">
+                + Attach Screenshot
                 <input type="file" id="newTicketImageInput" accept="image/png,image/jpeg,image/webp" hidden />
               </label>
-              <span id="newTicketImageStatus" style="font-size:11px; color:var(--text-muted);">No image attached</span>
+              <span id="newTicketImageStatus" style="font-size:11.5px; color:var(--text-muted); flex:1;">No screenshot attached</span>
               <button type="button" class="btn btn-sm" id="btnClearNewTicketImg" style="display:none;">Remove</button>
             </div>
             <button type="button" class="btn btn-primary" id="btnCreateSupportTicket" style="width:100%;">Create Support Ticket</button>
           </div>
 
-          <h4 style="margin:0 0 8px; font-size:13px;">Your Conversations</h4>
-          <div id="userSupportList" style="max-height:360px; overflow:auto;"></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+            <h4 style="margin:0; font-size:13px; color:#334155; text-transform:uppercase; letter-spacing:0.04em;">Your Conversations</h4>
+          </div>
+          <div id="userSupportList" style="max-height:380px; overflow:auto; padding-right:2px;"></div>
         </div>
 
-        <div class="card">
-          <div id="userSupportEmpty" class="empty-state">Select a conversation or create a new support chat to start messaging Head Admin.</div>
+        <div class="card support-pane-card">
+          <div id="userSupportEmpty" class="empty-state" style="padding:60px 24px;">
+            <div style="font-weight:700; color:#334155; font-size:15px; margin-bottom:4px;">No Conversation Selected</div>
+            <div style="font-size:13px; color:#64748b;">Select a conversation on the left or create a new support chat to message Head Admin.</div>
+          </div>
           <div id="userSupportChatWrap" style="display:none;">
-            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:12px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:12px;">
               <div>
                 <div style="display:flex; align-items:center; gap:8px;">
-                  <span class="mono" id="userTicketConvNo" style="font-weight:700; font-size:14px; color:#0284C7;">SK-SUP-2026-0001</span>
+                  <span class="mono" id="userTicketConvNo" style="font-weight:700; font-size:13.5px; color:#0284C7; background:#e0f2fe; padding:2px 8px; border-radius:6px;">SK-SUP-2026-0001</span>
                   <button type="button" class="btn btn-sm" id="btnCopyUserConvNo">Copy ID</button>
                   <span class="tag" id="userTicketStatusTag">open</span>
                 </div>
-                <h3 id="userTicketSubjectTitle" style="margin:4px 0 0; font-size:16px;">Subject</h3>
+                <h3 id="userTicketSubjectTitle" style="margin:6px 0 0; font-size:16px; color:#0f172a;">Subject</h3>
               </div>
             </div>
 
@@ -1243,18 +1276,18 @@
 
             <div id="userChatThread" class="chat-thread"></div>
 
-            <div id="userReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 10px; background:#F8FAFC; border:1px solid var(--border); border-radius:8px;">
-              <img id="userReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:4px;" />
-              <span style="font-size:12px; color:#334155; flex:1;">Screenshot ready to send</span>
+            <div id="userReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:7px 10px; background:#eff6ff; border:1px solid #bae6fd; border-radius:9px;">
+              <img id="userReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;" />
+              <span style="font-size:12px; color:#1e293b; font-weight:600; flex:1;">Screenshot ready to send</span>
               <button type="button" class="btn btn-sm" id="btnClearUserReplyImg">Remove</button>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <label class="btn" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0;">
+            <div class="support-composer-bar">
+              <label class="btn btn-sm" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0; background:#e0f2fe; color:#0369a1; border-color:#bae6fd;">
                 + Image
                 <input type="file" id="userChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />
               </label>
-              <input type="text" id="userChatReplyInput" placeholder="Type a message or attach a screenshot..." style="flex:1;" />
-              <button type="button" class="btn btn-primary" id="btnSendUserChatReply">Send</button>
+              <input type="text" id="userChatReplyInput" placeholder="Type a message or attach a screenshot..." />
+              <button type="button" class="btn btn-primary btn-sm" id="btnSendUserChatReply" style="height:36px; min-width:84px;">Send</button>
             </div>
           </div>
         </div>
@@ -1297,17 +1330,17 @@
       </div>
 
       <!-- Ticket Detail Chat View (/admin/support/:id) -->
-      <div id="adminSupportDetailView" class="card" style="display:none;">
-        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); margin-bottom:14px;">
+      <div id="adminSupportDetailView" class="card support-pane-card" style="display:none;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px;">
           <div style="display:flex; align-items:center; gap:12px;">
             <button type="button" class="btn btn-sm" id="btnBackToAdminInbox">&larr; Back to Inbox</button>
             <div>
               <div style="display:flex; align-items:center; gap:8px;">
-                <span class="mono" id="adminDetailConvNo" style="font-weight:700; font-size:15px; color:#0284C7;">SK-SUP-2026-0001</span>
+                <span class="mono" id="adminDetailConvNo" style="font-weight:700; font-size:14px; color:#0284C7; background:#e0f2fe; padding:2px 8px; border-radius:6px;">SK-SUP-2026-0001</span>
                 <button type="button" class="btn btn-sm" id="btnCopyAdminConvNo">Copy ID</button>
                 <span class="tag" id="adminDetailStatusTag">open</span>
               </div>
-              <div style="font-size:13px; color:var(--text-muted); margin-top:2px;">
+              <div style="font-size:13px; color:var(--text-muted); margin-top:4px;">
                 <strong id="adminDetailShopUser" style="color:#0F172A;">Shop</strong> &bull; <span id="adminDetailSubject">Subject</span>
               </div>
             </div>
@@ -1317,18 +1350,18 @@
 
         <div id="adminChatThread" class="chat-thread"></div>
 
-        <div id="adminReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 10px; background:#F8FAFC; border:1px solid var(--border); border-radius:8px;">
-          <img id="adminReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:4px;" />
-          <span style="font-size:12px; color:#334155; flex:1;">Screenshot ready to send</span>
+        <div id="adminReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:7px 10px; background:#eff6ff; border:1px solid #bae6fd; border-radius:9px;">
+          <img id="adminReplyImgPreview" alt="Attachment" style="height:40px; width:40px; object-fit:cover; border-radius:6px; border:1px solid #cbd5e1;" />
+          <span style="font-size:12px; color:#1e293b; font-weight:600; flex:1;">Screenshot ready to send</span>
           <button type="button" class="btn btn-sm" id="btnClearAdminReplyImg">Remove</button>
         </div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <label class="btn" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0;">
+        <div class="support-composer-bar">
+          <label class="btn btn-sm" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0; background:#e0f2fe; color:#0369a1; border-color:#bae6fd;">
             + Image
             <input type="file" id="adminChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />
           </label>
-          <input type="text" id="adminChatReplyInput" placeholder="Write a response or attach screenshot..." style="flex:1;" />
-          <button type="button" class="btn btn-primary" id="btnSendAdminChatReply">Send Reply</button>
+          <input type="text" id="adminChatReplyInput" placeholder="Write a response or attach screenshot..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btnSendAdminChatReply" style="height:36px; min-width:96px;">Send Reply</button>
         </div>
       </div>
     </section>

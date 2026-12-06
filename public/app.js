@@ -251,13 +251,20 @@ async function completeLoginSuccess(data) {
   state.authToken = data.token || '';
   state.renewalToken = '';
   state.renewalInfo = null;
+  state.config = {
+    ...(state.config || {}),
+    shopName: data.account?.shopName || 'StudyKart',
+    defaultDuplex: false,
+    autoPrint: true,
+    autoDelete: true,
+    paymentMode: 'off',
+    theme: { ...DEFAULT_THEME },
+  };
+  applyThemeConfig(DEFAULT_THEME);
   sessionStorage.setItem('sk_auth_token', state.authToken);
   sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
   clearWorkspaceToolsAndQueue();
   applyDesktopRbac(data.account);
-  if (data.account?.shopName) {
-    state.config.shopName = data.account.shopName;
-  }
   document.getElementById('desktopLoginGate')?.classList.remove('open');
   document.getElementById('premiumExpiredModal')?.classList.remove('open');
   reconnectEvents();
@@ -417,6 +424,17 @@ document.getElementById('btnDeskLogout').addEventListener('click', async () => {
   sessionStorage.removeItem('sk_auth_token');
   state.currentAdmin = null;
   state.authToken = '';
+  state.config = {
+    setupCompleted: true,
+    shopName: 'StudyKart',
+    defaultDuplex: false,
+    autoPrint: true,
+    autoDelete: true,
+    paymentMode: 'off',
+    theme: { ...DEFAULT_THEME },
+  };
+  applyThemeConfig(DEFAULT_THEME);
+  applyConfigToControls();
   clearWorkspaceToolsAndQueue();
   reconnectEvents();
   document.getElementById('deskLoginPass').value = '';
@@ -541,13 +559,16 @@ function loadImageFile(file) {
   });
 }
 
-async function sendBlobToQueue(blob, filename, colorMode = 'bw', paperSize = 'A4', copies = 1) {
+async function sendBlobToQueue(blob, filename, colorMode = 'bw', paperSize = 'A4', copies = 1, extraFields = {}) {
   const form = new FormData();
   form.append('file', blob, filename);
   form.append('colorMode', colorMode);
   form.append('copies', String(Math.max(1, parseInt(copies, 10) || 1)));
   form.append('paperSize', paperSize);
   form.append('customerName', 'Counter Studio Tool');
+  Object.entries(extraFields || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null) form.append(k, String(v));
+  });
 
   const res = await apiFetch('/api/upload/local', { method: 'POST', body: form });
   if (!res.ok) {
@@ -614,6 +635,11 @@ function applyConfigToControls() {
 }
 
 async function persistConfig(updates) {
+  const mergedTheme =
+    updates?.theme && typeof updates.theme === 'object'
+      ? { ...(state.config?.theme || {}), ...updates.theme }
+      : state.config?.theme;
+  state.config = { ...(state.config || {}), ...(updates || {}), ...(mergedTheme ? { theme: mergedTheme } : {}) };
   let saved;
   if (state.authToken) {
     const res = await apiFetch('/api/config', {
@@ -621,8 +647,16 @@ async function persistConfig(updates) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showAppToast(data.error || 'Could not save setting.');
+      return;
+    }
     saved = data.config;
+    if (data.account) {
+      state.currentAdmin = data.account;
+      sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+    }
   } else if (window.electronAPI?.saveConfig) {
     saved = await window.electronAPI.saveConfig(updates);
   } else {
@@ -631,8 +665,8 @@ async function persistConfig(updates) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
     });
-    const data = await res.json();
-    saved = data.config;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) saved = data.config;
   }
   if (saved) {
     state.config = saved;
@@ -989,10 +1023,10 @@ async function openProfileView() {
         applyDesktopRbac(profData.account);
       }
     }
-  }
-  if (window.electronAPI?.getConfig) {
+  } else if (window.electronAPI?.getConfig) {
     state.config = await window.electronAPI.getConfig();
   }
+  await loadSession();
   const activeShopName = state.currentAdmin?.shopName || state.config.shopName || 'StudyKart';
   state.ownLogoDraft = state.currentAdmin?.shopLogo || '';
   document.getElementById('profShopName').value = activeShopName;
@@ -1013,7 +1047,6 @@ async function openProfileView() {
   document.getElementById('profSupaKey').value = '';
   togglePaymentFields(document.getElementById('profPaymentMode').value);
   syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', activeShopName, state.currentAdmin?.mobileFeatures);
-  await loadSession();
   if (state.currentAdmin?.role === 'head_admin') {
     refreshSupabaseStatusChip();
     loadAccounts();
@@ -1054,7 +1087,28 @@ const FEATURE_LABELS = [
   ['image_to_pdf', 'Image to PDF'],
   ['smart_doc_enhancer', 'Magic B&W Enhancer'],
   ['multi_page_nup', 'Multi-Page N-up Saver'],
+  ['custom_passport_count', 'Custom Passport Count (Admin)'],
 ];
+
+function isFeatureEnabledFlag(flags, key) {
+  if (key === 'custom_passport_count') return flags?.[key] === true;
+  return flags?.[key] !== false;
+}
+
+function syncDesktopPassportCustomUi(features = {}) {
+  const enabled = features?.custom_passport_count === true;
+  const opt = document.getElementById('optDeskPassCustom');
+  const sel = document.getElementById('passCount');
+  const wrap = document.getElementById('passCustomWrap');
+  if (opt) opt.style.display = enabled ? '' : 'none';
+  if (!enabled && sel && sel.value === 'custom') {
+    sel.value = '8';
+  }
+  if (wrap && sel) {
+    wrap.style.display = enabled && sel.value === 'custom' ? 'block' : 'none';
+  }
+  if (typeof renderPassportCanvas === 'function') renderPassportCanvas();
+}
 
 function readFeatureToggles(selector) {
   const flags = {};
@@ -1069,7 +1123,7 @@ function renderMobilePreviewList(listElId, shopTitleId, shopName, flags = {}) {
   const listEl = document.getElementById(listElId);
   if (titleEl) titleEl.textContent = shopName || 'StudyKart';
   if (!listEl) return;
-  const activeItems = FEATURE_LABELS.filter(([key]) => flags[key] !== false);
+  const activeItems = FEATURE_LABELS.filter(([key]) => isFeatureEnabledFlag(flags, key));
   listEl.innerHTML =
     '<div class="mobile-preview-pill">Send File / Direct Print</div>' +
     activeItems.map(([, label]) => `<div class="mobile-preview-pill">${escapeHtml(label)}</div>`).join('');
@@ -1078,9 +1132,12 @@ function renderMobilePreviewList(listElId, shopTitleId, shopName, flags = {}) {
 function syncFeatureTogglesUI(selector, listElId, shopTitleId, shopName, features = {}) {
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.dataset.featureKey;
-    el.checked = features?.[key] !== false;
+    el.checked = isFeatureEnabledFlag(features, key);
   });
   renderMobilePreviewList(listElId, shopTitleId, shopName, features || {});
+  if (selector === '.prof-feature-toggle') {
+    syncDesktopPassportCustomUi(features || {});
+  }
 }
 
 document.querySelectorAll('.prof-feature-toggle').forEach((el) => {
@@ -1492,6 +1549,15 @@ document.getElementById('connectionModeSelect').addEventListener('change', (e) =
   persistConfig({ setupCompleted: true, connectionMode: e.target.value });
 });
 
+document.getElementById('defaultDuplexToggle').addEventListener('change', (e) => {
+  persistConfig({ defaultDuplex: e.target.checked });
+});
+
+document.getElementById('requireLoginToggle').addEventListener('change', (e) => {
+  if (state.currentAdmin?.role !== 'head_admin') return;
+  persistConfig({ requireAccountLogin: e.target.checked });
+});
+
 document.getElementById('autoPrintToggle').addEventListener('change', (e) => {
   persistConfig({ autoPrint: e.target.checked });
 });
@@ -1506,7 +1572,7 @@ async function loadPrinters() {
   const printers = await window.electronAPI.getPrinters();
   state.printers = printers || [];
 
-  if (window.electronAPI?.getConfig) {
+  if (!state.authToken && window.electronAPI?.getConfig) {
     state.config = await window.electronAPI.getConfig();
   }
 
@@ -1524,6 +1590,9 @@ async function loadPrinters() {
     });
   });
 
+  bwSel.value = state.config.bwPrinter || '';
+  colSel.value = state.config.colorPrinter || '';
+
   const usbPrinters = state.printers.filter((p) => p.kind === 'usb');
   const lanPrinters = state.printers.filter((p) => p.kind === 'lan');
   const infoEl = document.getElementById('detectedPrinterInfo');
@@ -1535,7 +1604,7 @@ async function loadPrinters() {
     infoEl.textContent = 'No physical USB/LAN printer found yet — connect printer or pick below.';
   }
 
-  applyConfigToControls();
+  updateStatusPill();
   if (document.getElementById('setupModal').classList.contains('open')) {
     populateWizardPrinterDropdown();
   }
@@ -1755,6 +1824,26 @@ document.getElementById('localQuickUpload').addEventListener('change', async (e)
   e.target.value = '';
 });
 
+const deskDropEl = document.getElementById('deskQuickDropzone');
+if (deskDropEl) {
+  ['dragenter', 'dragover'].forEach((evtName) => {
+    deskDropEl.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      deskDropEl.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((evtName) => {
+    deskDropEl.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      deskDropEl.classList.remove('dragover');
+    });
+  });
+  deskDropEl.addEventListener('drop', async (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await sendBlobToQueue(file, file.name, 'bw', 'A4');
+  });
+}
+
 // SSE Live Updates (Scoped strictly to authenticated user's own workspace/jobs)
 let events = null;
 function isJobForCurrentUser(job) {
@@ -1767,7 +1856,8 @@ function reconnectEvents() {
   if (events) {
     try { events.close(); } catch {}
   }
-  events = new EventSource('/api/events');
+  const evUrl = state.authToken ? `/api/events?authToken=${encodeURIComponent(state.authToken)}` : '/api/events';
+  events = new EventSource(evUrl);
   events.addEventListener('job_added', (e) => {
     const job = JSON.parse(e.data);
     if (!isJobForCurrentUser(job)) return;
@@ -1837,6 +1927,18 @@ function reconnectEvents() {
       const ver = JSON.parse(e.data || '{}');
       state.config = { ...(state.config || {}), appVersion: ver };
       renderAppVersionPill(ver);
+    } catch {}
+  });
+  events.addEventListener('mobile_features_updated', (e) => {
+    try {
+      const payload = JSON.parse(e.data || '{}');
+      const flags = payload.mobileFeatures || {};
+      if (!state.currentAdmin?.shopQrToken || !payload.token || payload.token === state.currentAdmin.shopQrToken) {
+        if (state.currentAdmin) {
+          state.currentAdmin.mobileFeatures = flags;
+        }
+        syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', state.currentAdmin?.shopName || 'StudyKart', flags);
+      }
     } catch {}
   });
   events.addEventListener('renewal_request_updated', (e) => {
@@ -1910,9 +2012,30 @@ dCropCanvas.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', () => { deskCrop.dragging = false; });
 
+function computeCenteredAspectRect(imgW, imgH, targetAspect = 35 / 45) {
+  const srcAspect = imgW / Math.max(1, imgH);
+  let w = 0.86;
+  let h = 0.86;
+  if (srcAspect > targetAspect) {
+    h = 0.88;
+    w = Math.min(0.94, (h * targetAspect) / srcAspect);
+  } else {
+    w = 0.88;
+    h = Math.min(0.94, (w * srcAspect) / targetAspect);
+  }
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
 document.getElementById('btnRotateDeskIdCrop').addEventListener('click', () => {
   deskCrop.rotation = (deskCrop.rotation + 90) % 360;
-  deskCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+  if (deskCrop.side === 'passport' && deskCrop.img) {
+    const odd = deskCrop.rotation % 180 !== 0;
+    const rw = odd ? deskCrop.img.height : deskCrop.img.width;
+    const rh = odd ? deskCrop.img.width : deskCrop.img.height;
+    deskCrop.rect = computeCenteredAspectRect(rw, rh, 35 / 45);
+  } else {
+    deskCrop.rect = { x: 0, y: 0, w: 1, h: 1 };
+  }
   drawDeskIdCropCanvas();
 });
 document.getElementById('btnCancelIdCrop').addEventListener('click', () => {
@@ -1938,9 +2061,16 @@ document.getElementById('btnApplyDeskIdCrop').addEventListener('click', () => {
 
   const croppedImg = new Image();
   croppedImg.onload = () => {
-    if (deskCrop.side === 'front') state.idFrontImg = croppedImg;
-    else state.idBackImg = croppedImg;
-    renderIdCardCanvas();
+    if (deskCrop.side === 'front') {
+      state.idFrontImg = croppedImg;
+      renderIdCardCanvas();
+    } else if (deskCrop.side === 'back') {
+      state.idBackImg = croppedImg;
+      renderIdCardCanvas();
+    } else if (deskCrop.side === 'passport') {
+      state.passImg = croppedImg;
+      renderPassportCanvas();
+    }
     document.getElementById('idCropModal').classList.remove('open');
   };
   croppedImg.src = out.toDataURL('image/png');
@@ -2090,10 +2220,58 @@ document.getElementById('btnIdSendQueue').addEventListener('click', () => {
 });
 
 // --- Tool 2: Passport Photo Sheet Maker ---
+function getDesktopPassportCountInfo() {
+  const selVal = document.getElementById('passCount')?.value || '8';
+  const customEnabled = state.currentAdmin?.mobileFeatures?.custom_passport_count === true;
+  if (selVal === 'custom' && customEnabled) {
+    const raw = parseInt(document.getElementById('passCustomCount')?.value, 10) || 1;
+    return { count: Math.max(1, Math.min(40, raw)), isCustom: true };
+  }
+  return { count: Math.max(1, Math.min(40, parseInt(selVal, 10) || 8)), isCustom: false };
+}
+
+function getPassportGridMetrics(sheet, count, canvasW, canvasH) {
+  if (sheet === 'A4') {
+    const cols = 5;
+    const rows = Math.max(1, Math.ceil(count / cols));
+    let photoW = 204;
+    let photoH = Math.round((photoW * 4.5) / 3.5);
+    let gap = 18;
+    let startY = 50;
+    if (rows > 6) {
+      gap = 14;
+      startY = 36;
+      const maxH = Math.floor((canvasH - 72 - (rows - 1) * gap) / rows);
+      photoH = Math.min(262, maxH);
+      photoW = Math.round((photoH * 3.5) / 4.5);
+    }
+    const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+    return { cols, photoW, photoH, gap, startX, startY };
+  }
+  if (count <= 12) {
+    const cols = 3;
+    const photoW = 310;
+    const photoH = Math.round((photoW * 4.5) / 3.5);
+    const gap = 26;
+    const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+    return { cols, photoW, photoH, gap, startX, startY: 80 };
+  }
+  const cols = count <= 20 ? 4 : 5;
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const gap = 16;
+  const startY = 44;
+  const maxH = Math.floor((canvasH - 88 - (rows - 1) * gap) / rows);
+  const maxW = Math.floor((canvasW - 88 - (cols - 1) * gap) / cols);
+  const photoW = Math.min(maxW, Math.round((maxH * 3.5) / 4.5));
+  const photoH = Math.round((photoW * 4.5) / 3.5);
+  const startX = (canvasW - (cols * photoW + (cols - 1) * gap)) / 2;
+  return { cols, photoW, photoH, gap, startX, startY };
+}
+
 function renderPassportCanvas() {
   const canvas = document.getElementById('passCanvas');
   const sheet = document.getElementById('passSheetSize').value;
-  const count = parseInt(document.getElementById('passCount').value, 10);
+  const { count } = getDesktopPassportCountInfo();
   const drawBorder = document.getElementById('passBorderCheck').checked;
   const isBw = document.getElementById('passColorMode').value === 'bw';
 
@@ -2109,13 +2287,7 @@ function renderPassportCanvas() {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const photoW = sheet === 'A4' ? 248 : 310;
-  const photoH = Math.round((photoW * 4.5) / 3.5);
-  const cols = sheet === 'A4' ? 4 : 3;
-  const gap = 26;
-  const totalW = cols * photoW + (cols - 1) * gap;
-  const startX = (canvas.width - totalW) / 2;
-  const startY = 80;
+  const { cols, photoW, photoH, gap, startX, startY } = getPassportGridMetrics(sheet, count, canvas.width, canvas.height);
 
   for (let i = 0; i < count; i++) {
     const col = i % cols;
@@ -2155,12 +2327,26 @@ function renderPassportCanvas() {
 
 document.getElementById('passPhotoInput').addEventListener('change', async (e) => {
   if (e.target.files?.[0]) {
-    state.passImg = await loadImageFile(e.target.files[0]);
-    renderPassportCanvas();
+    const img = await loadImageFile(e.target.files[0]);
+    deskCrop.img = img;
+    deskCrop.side = 'passport';
+    deskCrop.rotation = 0;
+    deskCrop.rect = computeCenteredAspectRect(img.width, img.height, 35 / 45);
+    document.getElementById('idCropTitle').textContent = 'Crop Passport Photo (3.5 x 4.5 cm)';
+    drawDeskIdCropCanvas();
+    document.getElementById('idCropModal').classList.add('open');
   }
 });
 document.getElementById('passSheetSize').addEventListener('change', renderPassportCanvas);
-document.getElementById('passCount').addEventListener('change', renderPassportCanvas);
+document.getElementById('passCount').addEventListener('change', () => {
+  const wrap = document.getElementById('passCustomWrap');
+  if (wrap) {
+    wrap.style.display = document.getElementById('passCount').value === 'custom' ? 'block' : 'none';
+  }
+  renderPassportCanvas();
+});
+document.getElementById('passCustomCount')?.addEventListener('input', renderPassportCanvas);
+document.getElementById('passCustomCount')?.addEventListener('change', renderPassportCanvas);
 document.getElementById('passBorderCheck').addEventListener('change', renderPassportCanvas);
 document.getElementById('passColorMode').addEventListener('change', renderPassportCanvas);
 
@@ -2175,8 +2361,15 @@ document.getElementById('btnPassSendQueue').addEventListener('click', () => {
   const sheet = document.getElementById('passSheetSize').value;
   const copies = document.getElementById('passCopies').value;
   const colorMode = document.getElementById('passColorMode').value;
+  const { count, isCustom } = getDesktopPassportCountInfo();
   document.getElementById('passCanvas').toBlob((blob) => {
-    if (blob) sendBlobToQueue(blob, `passport-sheet-${sheet}.png`, colorMode, sheet, copies);
+    if (blob) {
+      sendBlobToQueue(blob, `passport-sheet-${sheet}.png`, colorMode, sheet, copies, {
+        toolType: 'passport',
+        passportCount: count,
+        passportCustom: isCustom ? 'true' : 'false',
+      });
+    }
   }, 'image/png');
 });
 
