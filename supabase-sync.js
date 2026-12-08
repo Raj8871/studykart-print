@@ -217,23 +217,196 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
     if (!supabaseUrl || !supabaseServiceKey) return { ok: false, skipped: true };
     const base = supabaseUrl.replace(/\/+$/, '');
+    let currentBody = payload && typeof payload === 'object' ? { ...payload } : payload;
+    let currentMethod = method;
+    let currentQuery = query;
     try {
-      const res = await fetch(`${base}/rest/v1/${table}${query}`, {
-        method,
-        headers: {
-          apikey: supabaseServiceKey,
-          Authorization: `Bearer ${supabaseServiceKey}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=representation',
-        },
-        body: payload ? JSON.stringify(payload) : undefined,
-      });
-      if (!res.ok) return { ok: false };
-      const text = await res.text();
-      return { ok: true, data: text ? JSON.parse(text) : null };
-    } catch {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await fetch(`${base}/rest/v1/${table}${currentQuery}`, {
+          method: currentMethod,
+          headers: {
+            apikey: supabaseServiceKey,
+            Authorization: `Bearer ${supabaseServiceKey}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=representation',
+          },
+          body: currentBody ? JSON.stringify(currentBody) : undefined,
+        });
+        const text = await res.text();
+        if (res.ok) {
+          return { ok: true, data: text ? JSON.parse(text) : null };
+        }
+        // Gracefully strip missing schema columns (PGRST204) on older Postgres schemas and retry
+        if (res.status === 400 && currentBody && typeof currentBody === 'object' && text.includes('PGRST204')) {
+          const m = text.match(/Could not find the '([a-zA-Z0-9_]+)' column/);
+          if (m && m[1] in currentBody) {
+            delete currentBody[m[1]];
+            continue;
+          }
+        }
+        // Recover from username conflict when local root ID differs from remote UUID
+        if (res.status === 409 && table === 'accounts' && currentMethod === 'POST' && currentBody?.username) {
+          const patchCopy = { ...currentBody };
+          delete patchCopy.id;
+          currentBody = patchCopy;
+          currentMethod = 'PATCH';
+          currentQuery = `?username=eq.${encodeURIComponent(currentBody.username)}`;
+          continue;
+        }
+        return { ok: false, status: res.status, error: text };
+      }
       return { ok: false };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Network error' };
     }
+  }
+
+  function accountToSupabaseRow(acc) {
+    return {
+      id: acc.id,
+      username: acc.username,
+      password_hash: acc.passwordHash,
+      role: acc.role,
+      shop_name: acc.shopName,
+      brand_name: acc.brandName || 'StudyKart',
+      shop_logo: acc.shopLogo || null,
+      shop_qr_token: acc.shopQrToken,
+      mobile_features: {
+        ...normalizeMobileFeatures(acc.mobileFeatures),
+        ...(acc.settings && Object.keys(acc.settings).length ? { _shopSettings: acc.settings } : {}),
+      },
+      rate_bw: acc.rateBw,
+      rate_color: acc.rateColor,
+      rate_duplex: acc.rateDuplex,
+      protected: Boolean(acc.protected),
+      status: acc.status,
+      valid_until: acc.validUntil,
+      credits_inr: Number(acc.creditsInr || 0),
+      plan_fee_inr: Number(acc.planFeeInr || 0),
+      paid_amount_inr: Number(acc.paidAmountInr || 0),
+    };
+  }
+
+  async function syncAccountMetaFallback() {
+    const metaMap = {};
+    for (const a of accounts) {
+      metaMap[a.username] = {
+        mobileFeatures: normalizeMobileFeatures(a.mobileFeatures),
+        settings: sanitizeAccountSettings(a.settings),
+        planFeeInr: Number(a.planFeeInr || 0),
+        paidAmountInr: Number(a.paidAmountInr || 0),
+      };
+    }
+    return syncToSupabase('global_config', {
+      id: 'account_meta',
+      version: Math.floor(Date.now() / 1000),
+      payload: metaMap,
+      updated_by: SUPER_HEAD_ADMIN_EMAIL,
+      updated_at: new Date().toISOString(),
+    });
+  }
+
+  let accountsPullInFlight = null;
+  async function pullAccountsFromSupabase({ username = null } = {}) {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl || !supabaseServiceKey) return { ok: false, skipped: true };
+    if (!username && accountsPullInFlight) return accountsPullInFlight;
+
+    const runPull = async () => {
+      try {
+        const cleanUser = username ? String(username).trim().toLowerCase() : '';
+        const query = cleanUser ? `?username=eq.${encodeURIComponent(cleanUser)}&select=*` : '?select=*';
+        const base = supabaseUrl.replace(/\/+$/, '');
+        const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined;
+        const [accRes, metaRes] = await Promise.all([
+          fetch(`${base}/rest/v1/accounts${query}`, {
+            headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
+            signal,
+          }),
+          fetch(`${base}/rest/v1/global_config?id=eq.account_meta&select=payload`, {
+            headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
+            signal,
+          }).catch(() => null),
+        ]);
+        if (!accRes.ok) return { ok: false, status: accRes.status };
+        const rows = await accRes.json();
+        if (!Array.isArray(rows)) return { ok: false };
+        let metaMap = {};
+        if (metaRes?.ok) {
+          const metaRows = await metaRes.json().catch(() => []);
+          if (Array.isArray(metaRows) && metaRows[0]?.payload && typeof metaRows[0].payload === 'object') {
+            metaMap = metaRows[0].payload;
+          }
+        }
+        let changed = false;
+        for (const row of rows) {
+          if (!row?.username) continue;
+          const rUser = String(row.username).trim().toLowerCase();
+          const idx = accounts.findIndex((a) => a.id === row.id || a.username === rUser);
+          const existing = idx !== -1 ? accounts[idx] : null;
+          const fallbackMeta = metaMap[rUser] || {};
+          const rawMf = row.mobile_features && typeof row.mobile_features === 'object' ? row.mobile_features : null;
+          const mergedSettings = sanitizeAccountSettings(
+            rawMf?._shopSettings || fallbackMeta.settings || existing?.settings || {}
+          );
+          const mergedFeatures = normalizeMobileFeatures(
+            rawMf || fallbackMeta.mobileFeatures || existing?.mobileFeatures || DEFAULT_MOBILE_FEATURES
+          );
+          const merged = {
+            id: row.id || existing?.id || crypto.randomUUID(),
+            username: rUser,
+            passwordHash: row.password_hash || existing?.passwordHash || '',
+            role: row.role || existing?.role || 'standard_user',
+            shopName: row.shop_name || existing?.shopName || 'StudyKart',
+            brandName: row.brand_name || existing?.brandName || 'StudyKart',
+            shopLogo: row.shop_logo ?? existing?.shopLogo ?? '',
+            shopQrToken: row.shop_qr_token || existing?.shopQrToken || generateShopQrToken(),
+            mobileFeatures: mergedFeatures,
+            settings: mergedSettings,
+            rateBw: Number(row.rate_bw ?? existing?.rateBw ?? 2),
+            rateColor: Number(row.rate_color ?? existing?.rateColor ?? 10),
+            rateDuplex: Number(row.rate_duplex ?? existing?.rateDuplex ?? 1.5),
+            protected: Boolean(row.protected || rUser === SUPER_HEAD_ADMIN_EMAIL),
+            status: row.status || existing?.status || 'active',
+            validUntil: row.valid_until || existing?.validUntil || new Date(Date.now() + 30 * 86400000).toISOString(),
+            creditsInr: Number(row.credits_inr ?? existing?.creditsInr ?? 0),
+            planFeeInr: Number(row.plan_fee_inr ?? fallbackMeta.planFeeInr ?? existing?.planFeeInr ?? 0),
+            paidAmountInr: Number(row.paid_amount_inr ?? fallbackMeta.paidAmountInr ?? existing?.paidAmountInr ?? 0),
+            createdAt: row.created_at || existing?.createdAt || new Date().toISOString(),
+          };
+          if (idx !== -1) {
+            accounts[idx] = merged;
+          } else {
+            accounts.push(merged);
+          }
+          changed = true;
+        }
+        if (changed) {
+          ensureSuperHeadAdmin();
+          writeJson(accountsFile, accounts);
+        }
+        return { ok: true, count: rows.length };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Pull failed' };
+      }
+    };
+
+    if (username) return runPull();
+    accountsPullInFlight = runPull().finally(() => {
+      accountsPullInFlight = null;
+    });
+    return accountsPullInFlight;
+  }
+
+  async function pushAllAccountsToSupabase() {
+    ensureSuperHeadAdmin();
+    let pushed = 0;
+    for (const acc of accounts) {
+      const res = await syncToSupabase('accounts', accountToSupabaseRow(acc));
+      if (res.ok) pushed++;
+    }
+    await syncAccountMetaFallback();
+    return { ok: pushed > 0, pushed, total: accounts.length };
   }
 
   function sanitizeAccount(acc) {
@@ -340,26 +513,8 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     accounts.push(acc);
     writeJson(accountsFile, accounts);
 
-    await syncToSupabase('accounts', {
-      id: acc.id,
-      username: acc.username,
-      password_hash: acc.passwordHash,
-      role: acc.role,
-      shop_name: acc.shopName,
-      brand_name: acc.brandName,
-      shop_logo: acc.shopLogo || null,
-      shop_qr_token: acc.shopQrToken,
-      mobile_features: acc.mobileFeatures,
-      rate_bw: acc.rateBw,
-      rate_color: acc.rateColor,
-      rate_duplex: acc.rateDuplex,
-      protected: false,
-      status: acc.status,
-      valid_until: acc.validUntil,
-      credits_inr: acc.creditsInr,
-      plan_fee_inr: acc.planFeeInr,
-      paid_amount_inr: acc.paidAmountInr,
-    });
+    await syncToSupabase('accounts', accountToSupabaseRow(acc));
+    await syncAccountMetaFallback();
 
     return sanitizeAccount(acc);
   }
@@ -498,6 +653,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
 
     writeJson(accountsFile, accounts);
     await syncToSupabase('accounts', supaPatch, 'PATCH', `?id=eq.${encodeURIComponent(acc.id)}`);
+    await syncAccountMetaFallback();
     return { account: sanitizeAccount(acc) };
   }
 
@@ -537,6 +693,14 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       };
     }
     return { ok: true, account: sanitizeAccount(acc) };
+  }
+
+  async function authenticateAsync(username, password) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+    if (cleanUser) {
+      await pullAccountsFromSupabase({ username: cleanUser }).catch(() => {});
+    }
+    return authenticate(cleanUser, password);
   }
 
   async function extendAccountValidity(id, days = 30, paymentAmountInr = 0) {
@@ -1174,6 +1338,9 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     rotateShopQrToken,
     deleteAccount,
     authenticate,
+    authenticateAsync,
+    pullAccountsFromSupabase,
+    pushAllAccountsToSupabase,
     extendAccountValidity,
     submitRenewalRequest,
     listRenewalRequests,

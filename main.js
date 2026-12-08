@@ -374,6 +374,12 @@ function handleVerifiedUpload(job) {
 }
 
 async function startBackend() {
+  if (accessStore?.pullAccountsFromSupabase) {
+    await Promise.race([
+      accessStore.pullAccountsFromSupabase().catch(() => {}),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+  }
   const uploadDir = path.join(app.getPath('temp'), 'nearbyprint-uploads');
   const serverOpts = {
     uploadDir,

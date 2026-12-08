@@ -71,10 +71,12 @@
 
   CreateDirectory "$APPDATA\StudyKart"
 
-  FileOpen $2 "$APPDATA\StudyKart\config.json" w
-  ${If} $2 != ""
-    FileWrite $2 '{"setupCompleted":true,"shopName":"StudyKart","connectionMode":"$SelectedConnectionMode","autoPrint":$SelectedAutoPrint,"autoDelete":true,"bwPrinter":"","colorPrinter":""}'
-    FileClose $2
+  ${IfNot} ${FileExists} "$APPDATA\StudyKart\config.json"
+    FileOpen $2 "$APPDATA\StudyKart\config.json" w
+    ${If} $2 != ""
+      FileWrite $2 '{"setupCompleted":true,"shopName":"StudyKart","connectionMode":"$SelectedConnectionMode","autoPrint":$SelectedAutoPrint,"autoDelete":true,"bwPrinter":"","colorPrinter":""}'
+      FileClose $2
+    ${EndIf}
   ${EndIf}
 
   FileOpen $3 "$INSTDIR\default-config.json" w

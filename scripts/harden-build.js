@@ -7,6 +7,43 @@ const { minify } = require('terser');
 const ROOT = path.resolve(__dirname, '..');
 const BACKUP_DIR = path.join(ROOT, '.build-backup');
 const INTEGRITY_PATH = path.join(ROOT, 'integrity.json');
+const RUNTIME_ENV_DIR = path.join(ROOT, 'build', 'runtime-env');
+const RUNTIME_ENV_FILE = path.join(RUNTIME_ENV_DIR, '.env');
+
+function prepareRuntimeEnvForInstaller() {
+  fs.mkdirSync(RUNTIME_ENV_DIR, { recursive: true });
+  let supaUrl = String(process.env.SUPABASE_URL || '').trim();
+  let supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  let jwtSecret = String(process.env.JWT_SECRET || '').trim();
+
+  // Read Supabase cloud sync keys from local .env or Head Admin's %APPDATA%\StudyKart\config.json
+  const candidates = [
+    path.join(process.env.APPDATA || '', 'StudyKart', 'config.json'),
+    path.join(ROOT, 'config.json'),
+  ];
+  for (const cfgPath of candidates) {
+    if (supaUrl && supaKey) break;
+    try {
+      if (cfgPath && fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (!supaUrl && parsed.supabaseUrl) supaUrl = String(parsed.supabaseUrl).trim();
+        if (!supaKey && parsed.supabaseServiceKey) supaKey = String(parsed.supabaseServiceKey).trim();
+        if (!jwtSecret && parsed.jwtSecret) jwtSecret = String(parsed.jwtSecret).trim();
+      }
+    } catch {}
+  }
+
+  const lines = [];
+  if (supaUrl && supaKey) {
+    lines.push(`SUPABASE_URL=${supaUrl}`);
+    lines.push(`SUPABASE_SERVICE_ROLE_KEY=${supaKey}`);
+  }
+  if (jwtSecret) lines.push(`JWT_SECRET=${jwtSecret}`);
+  if (lines.length > 0) {
+    fs.writeFileSync(RUNTIME_ENV_FILE, `${lines.join('\n')}\n`, 'utf8');
+    console.log('[harden-build] Bundled cloud sync .env seed into installer resources.');
+  }
+}
 
 const JS_TARGETS = [
   'main.js',
@@ -44,11 +81,13 @@ function restoreFiles(relPaths) {
   }
   if (fs.existsSync(INTEGRITY_PATH)) fs.unlinkSync(INTEGRITY_PATH);
   if (fs.existsSync(BACKUP_DIR)) fs.rmSync(BACKUP_DIR, { recursive: true, force: true });
+  if (fs.existsSync(RUNTIME_ENV_DIR)) fs.rmSync(RUNTIME_ENV_DIR, { recursive: true, force: true });
 }
 
 async function hardenAndBuild() {
   const allTargets = [...JS_TARGETS, ...EXTRA_TARGETS];
   backupFiles(allTargets);
+  prepareRuntimeEnvForInstaller();
 
   try {
     console.log('[harden-build] Minifying & hardening JS bundles (sourcemap: false, drop_console: true)...');
@@ -106,10 +145,13 @@ async function hardenAndBuild() {
     );
 
     console.log('[harden-build] Running electron-builder --win portable nsis...');
+    const hasCustomCert = Boolean(process.env.CSC_LINK || process.env.WIN_CSC_LINK || process.env.AZURE_TENANT_ID);
+    const builderEnv = { ...process.env };
+    if (!hasCustomCert) builderEnv.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
     execSync('npx.cmd electron-builder --win portable nsis', {
       cwd: ROOT,
       stdio: 'inherit',
-      env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+      env: builderEnv,
     });
     console.log('[harden-build] Production build complete!');
   } finally {

@@ -1033,7 +1033,9 @@ function createPrintServer({
         error: `Too many failed login attempts. Try again in ${rate.retrySec}s.`,
       });
     }
-    const result = accessStore.authenticate(req.body?.username, req.body?.password);
+    const result = accessStore.authenticateAsync
+      ? await accessStore.authenticateAsync(req.body?.username, req.body?.password)
+      : accessStore.authenticate(req.body?.username, req.body?.password);
     if (!result.ok && result.expired && result.account) {
       clearLoginFail(ip);
       const cfg = getAppConfig ? getAppConfig() : {};
@@ -1060,6 +1062,9 @@ function createPrintServer({
       return res.status(403).json({ error: result.error });
     }
     clearLoginFail(ip);
+    if (result.account?.role === 'head_admin' && accessStore.pushAllAccountsToSupabase) {
+      accessStore.pushAllAccountsToSupabase().catch(() => {});
+    }
     const jwt = createJwt(
       { sub: result.account.id, username: result.account.username, role: result.account.role },
       getJwtSecret()
@@ -1261,8 +1266,11 @@ function createPrintServer({
     });
   });
 
-  app.get('/api/admin/accounts', requireAuth('head_admin'), (_req, res) => {
+  app.get('/api/admin/accounts', requireAuth('head_admin'), async (_req, res) => {
     if (!accessStore) return res.json({ accounts: [] });
+    if (accessStore.pullAccountsFromSupabase) {
+      await accessStore.pullAccountsFromSupabase().catch(() => {});
+    }
     res.json({ accounts: accessStore.listAccounts() });
   });
 

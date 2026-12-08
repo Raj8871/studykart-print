@@ -1030,6 +1030,69 @@ async function runTests() {
     ).text();
     assert.ok(landPrintView.includes('size: A4 landscape;') && landPrintView.includes('aspect-ratio: 297 / 210;'), 'Print-view preview and @page must use A4 landscape');
 
+    // Cross-Laptop Two-Way Supabase Sync (PGRST204 Schema Fallback + Laptop B Pull on Login) + Packaging Checks
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'build', 'icon.ico')), 'StudyKart Windows icon.ico must exist');
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.ok(pkgJson.author && pkgJson.build?.win?.publisherName === 'StudyKart', 'Windows PE metadata must define publisher and author');
+    assert.ok(Array.isArray(pkgJson.build?.extraResources) && pkgJson.build.extraResources.some((r) => r.from === 'build/runtime-env'), 'Installer must bundle runtime-env resources');
+    const nshSrc = fs.readFileSync(path.join(__dirname, '..', 'build', 'installer.nsh'), 'utf8');
+    assert.ok(nshSrc.includes('IfNot') && nshSrc.includes('FileExists'), 'installer.nsh must not overwrite existing config.json');
+
+    const http = require('http');
+    const remoteRows = new Map();
+    const remoteMeta = {};
+    const mockSupaSrv = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/rest/v1/accounts')) {
+          if (req.method === 'POST' || req.method === 'PATCH') {
+            const parsed = JSON.parse(body || '{}');
+            if ('mobile_features' in parsed) {
+              res.statusCode = 400;
+              return res.end(JSON.stringify({ code: 'PGRST204', message: "Could not find the 'mobile_features' column of 'accounts' in the schema cache" }));
+            }
+            const uKey = parsed.username || new URL('http://x' + req.url).searchParams.get('username')?.replace(/^eq\./, '');
+            remoteRows.set(uKey, { ...(remoteRows.get(uKey) || {}), ...parsed });
+            res.statusCode = 200;
+            return res.end(JSON.stringify([remoteRows.get(uKey)]));
+          }
+          const qUser = new URL('http://x' + req.url).searchParams.get('username')?.replace(/^eq\./, '');
+          const out = qUser ? (remoteRows.has(qUser) ? [remoteRows.get(qUser)] : []) : Array.from(remoteRows.values());
+          return res.end(JSON.stringify(out));
+        }
+        if (req.url.startsWith('/rest/v1/global_config')) {
+          if (req.method === 'POST' || req.method === 'PATCH') {
+            const parsed = JSON.parse(body || '{}');
+            if (parsed.id === 'account_meta' && parsed.payload) Object.assign(remoteMeta, parsed.payload);
+            return res.end(JSON.stringify([parsed]));
+          }
+          return res.end(JSON.stringify([{ id: 'account_meta', payload: remoteMeta }]));
+        }
+        res.end('[]');
+      });
+    });
+    await new Promise((r) => mockSupaSrv.listen(0, '127.0.0.1', r));
+    try {
+      const mockSupaUrl = `http://127.0.0.1:${mockSupaSrv.address().port}`;
+      const dirLaptopA = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-pc-a-'));
+      const dirLaptopB = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-pc-b-'));
+      const storeA = createAccessAndLogStore({ dataDir: dirLaptopA, getSupabaseConfig: () => ({ supabaseUrl: mockSupaUrl, supabaseServiceKey: 'test-srv-key' }) });
+      await storeA.createAccount({ username: 'subhash_test@studykart.com', password: 'subhash_pass_123', shopName: 'Subhash Print Shop', rateBw: 3 });
+      assert.ok(remoteRows.has('subhash_test@studykart.com'), 'PGRST204 missing column must auto-strip and still sync account to cloud');
+
+      const storeB = createAccessAndLogStore({ dataDir: dirLaptopB, getSupabaseConfig: () => ({ supabaseUrl: mockSupaUrl, supabaseServiceKey: 'test-srv-key' }) });
+      const loginOnB = await storeB.authenticateAsync('subhash_test@studykart.com', 'subhash_pass_123');
+      assert.strictEqual(loginOnB.ok, true, 'Laptop B must pull account from cloud and sign in seamlessly');
+      assert.strictEqual(loginOnB.account.shopName, 'Subhash Print Shop');
+      assert.strictEqual(loginOnB.account.rateBw, 3);
+      fs.rmSync(dirLaptopA, { recursive: true, force: true });
+      fs.rmSync(dirLaptopB, { recursive: true, force: true });
+    } finally {
+      mockSupaSrv.close();
+    }
+
     // 9. Native Windows PrintDocument spooler test (Zero/Nano Margin 0mm + Custom 8mm Margin + Landscape using Microsoft Print to PDF)
     if (process.platform === 'win32') {
       const tinyPng = Buffer.from(
