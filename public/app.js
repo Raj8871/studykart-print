@@ -605,12 +605,15 @@ function updateStatusPill() {
     printerObj = findConnectedPhysicalPrinter(state.printers, state.config.connectionMode);
   }
   const modeLabel = (printerObj?.kind === 'lan' || state.config.connectionMode === 'lan') ? 'LAN' : 'USB';
-  const isConnected = !networkOffline && Boolean(printerObj && printerObj.online !== false);
+  const isCloudWeb = Boolean(state.cloudMode);
+  const isConnected = !networkOffline && (isCloudWeb || Boolean(printerObj && printerObj.online !== false));
 
   if (pillWrap) {
     pillWrap.classList.toggle('disconnected', !isConnected);
     pillWrap.title = networkOffline
       ? 'Network or local server connection error'
+      : isCloudWeb
+      ? 'Cloud Web Session Online (use Browser / Mobile Print Dialog)'
       : isConnected
       ? `${printerObj.displayName || printerObj.name} (${modeLabel}) Online`
       : printerObj
@@ -620,6 +623,8 @@ function updateStatusPill() {
   if (pill) {
     pill.textContent = networkOffline
       ? 'Offline'
+      : isCloudWeb
+      ? 'Online'
       : isConnected
       ? 'Online'
       : printerObj?.hardwareStatus || 'Offline';
@@ -628,6 +633,9 @@ function updateStatusPill() {
     if (networkOffline) {
       summaryEl.textContent = 'Network or local server connection error';
       summaryEl.style.color = '#b91c1c';
+    } else if (isCloudWeb) {
+      summaryEl.textContent = 'Cloud Web Session Online • Prints open in browser/mobile print dialog';
+      summaryEl.style.color = '#15803d';
     } else if (isConnected) {
       const autoLabel = state.config.autoPrint ? 'Auto-Print ON' : 'Manual';
       summaryEl.textContent = `Connected (${modeLabel}) • ${printerObj.displayName || activeName || printerObj.name} • ${autoLabel}`;
@@ -1608,6 +1616,7 @@ async function loadPrinters() {
       if (!res.ok) throw new Error('Printers endpoint unavailable');
       const data = await res.json();
       printers = data.printers || [];
+      state.cloudMode = Boolean(data.cloudMode);
     }
     state.printersFetchFailed = false;
   } catch {

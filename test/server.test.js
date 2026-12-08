@@ -1143,6 +1143,41 @@ async function runTests() {
       assert.ok(fs.existsSync(testOutPdfLand) && fs.statSync(testOutPdfLand).size > 0);
     }
 
+    // 14. Cloud Web Server & Railway Proxy HTTPS Session Test
+    {
+      const { startWebServer } = require('../web-server');
+      const webTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'studykart-web-test-'));
+      const webSrv = await startWebServer({ port: 0, dataDir: webTemp });
+      try {
+        const healthRes = await fetch(`http://127.0.0.1:${webSrv.port}/health`);
+        assert.strictEqual(healthRes.status, 200);
+        const healthBody = await healthRes.json();
+        assert.strictEqual(healthBody.ok, true);
+        assert.strictEqual(healthBody.mode, 'cloud');
+
+        const printersRes = await fetch(`http://127.0.0.1:${webSrv.port}/api/printers`);
+        assert.strictEqual(printersRes.status, 200);
+        const printersBody = await printersRes.json();
+        assert.strictEqual(printersBody.cloudMode, true);
+
+        const proxySessionRes = await fetch(`http://127.0.0.1:${webSrv.port}/api/session`, {
+          headers: {
+            'x-forwarded-host': 'studykart-print-production.up.railway.app',
+            'x-forwarded-proto': 'https',
+          },
+        });
+        assert.strictEqual(proxySessionRes.status, 200);
+        const proxySessionBody = await proxySessionRes.json();
+        assert.ok(
+          proxySessionBody.uploadUrl.startsWith('https://studykart-print-production.up.railway.app/u/'),
+          `Expected HTTPS forwarded uploadUrl, got ${proxySessionBody.uploadUrl}`
+        );
+      } finally {
+        await webSrv.stop();
+        fs.rmSync(webTemp, { recursive: true, force: true });
+      }
+    }
+
     console.log('All Study Card Print tests passed!');
   } finally {
     await server.stop();

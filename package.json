@@ -6,8 +6,12 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "start:web": "node web-server.js",
     "test": "node test/server.test.js",
     "build:win": "node scripts/harden-build.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   },
   "build": {
     "appId": "com.studykart.desktop",

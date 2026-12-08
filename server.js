@@ -317,6 +317,17 @@ function createPrintServer({
 
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.get('/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'studykart-print',
+      mode: getPrinters ? 'desktop' : 'cloud',
+      version: getAppVersionInfo(getAppConfig ? getAppConfig() : {}).currentVersion,
+      timestamp: new Date().toISOString(),
+    });
+  });
   const runtimeJwtSecret =
     (getAppConfig && getAppConfig()?.jwtSecret) ||
     process.env.JWT_SECRET ||
@@ -752,7 +763,19 @@ function createPrintServer({
     const publicCfg = sanitizePublicConfig(effectiveCfg);
 
     const activeToken = targetAcc?.shopQrToken || sessionToken;
-    const uploadUrl = `http://${lanIp}:${actualPort}/u/${activeToken}`;
+    const forwardedHost = String(req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    const forwardedProto = String(req.get('x-forwarded-proto') || req.protocol || 'http')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto = forwardedProto === 'https' ? 'https' : 'http';
+    const isLocalOrLoopbackHost =
+      !forwardedHost || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)(:\d+)?$/i.test(forwardedHost);
+    const uploadUrl = !isLocalOrLoopbackHost
+      ? `${proto}://${forwardedHost}/u/${activeToken}`
+      : `http://${lanIp}:${actualPort}/u/${activeToken}`;
     const qrDataUrl = await QRCode.toDataURL(uploadUrl, {
       width: 320,
       margin: 2,
@@ -838,9 +861,9 @@ function createPrintServer({
   app.get('/api/printers', async (_req, res) => {
     try {
       const list = getPrinters ? await Promise.resolve(getPrinters()) : [];
-      res.json({ printers: Array.isArray(list) ? list : [] });
+      res.json({ printers: Array.isArray(list) ? list : [], cloudMode: !getPrinters });
     } catch {
-      res.json({ printers: [] });
+      res.json({ printers: [], cloudMode: !getPrinters });
     }
   });
 
