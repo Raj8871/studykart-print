@@ -14,6 +14,7 @@ const BASE_PKG_VERSION = (() => {
     return '1.0.0';
   }
 })();
+const DEFAULT_BRAND_NAME = 'StudyKart Print QR';
 
 function compareSemver(a = '1.0.0', b = '1.0.0') {
   const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -58,6 +59,18 @@ function verifyRazorpaySignature(orderId, paymentId, signature, secret) {
   const a = Buffer.from(expected, 'utf8');
   const b = Buffer.from(String(signature), 'utf8');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Formats Razorpay API order creation errors with actionable IP/key guidance.
+ */
+function formatRazorpayOrderError(statusCode, orderData) {
+  const desc = String(orderData?.error?.description || '').trim();
+  if (statusCode === 401 || statusCode === 403 || /access denied|authentication|forbidden|ip/i.test(desc)) {
+    const label = desc || `HTTP ${statusCode}`;
+    return `Razorpay (${label}): Allow this device/server's current Public IP in Razorpay IP Whitelist (or disable strict IP restriction), verify Key ID & Key Secret match, and confirm Live KYC is active.`;
+  }
+  return desc || 'Failed to create Razorpay order';
 }
 
 /**
@@ -139,12 +152,16 @@ function sanitizeText(str, maxLen = 200) {
     .slice(0, maxLen);
 }
 
-function createJwt(payload, secret, expiresInSeconds = 12 * 3600) {
+const PERSISTENT_SESSION_MAX_AGE = 10 * 365 * 24 * 3600;
+
+function createJwt(payload, secret, expiresInSeconds = null) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
-  const body = Buffer.from(
-    JSON.stringify({ ...payload, iat: now, exp: now + expiresInSeconds })
-  ).toString('base64url');
+  const claims =
+    typeof expiresInSeconds === 'number' && expiresInSeconds > 0
+      ? { ...payload, iat: now, exp: now + expiresInSeconds }
+      : { ...payload, iat: now };
+  const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(`${header}.${body}`).digest('base64url');
   return `${header}.${body}.${sig}`;
 }
@@ -186,7 +203,27 @@ function parseCookies(cookieHeader = '') {
 /**
  * Strips sensitive secret keys before sending config to public/mobile endpoints.
  */
+function resolveBrandDisplayName(name) {
+  const clean = typeof name === 'string' ? name.trim() : '';
+  if (!clean || clean === 'StudyKart' || clean === 'Study Card Print') return DEFAULT_BRAND_NAME;
+  return clean;
+}
+
 function sanitizePublicConfig(cfg = {}) {
+  const themeObj =
+    cfg.theme && typeof cfg.theme === 'object'
+      ? {
+          ...cfg.theme,
+          loaderLabel:
+            !cfg.theme.loaderLabel ||
+            cfg.theme.loaderLabel === 'Loading StudyKart...' ||
+            cfg.theme.loaderLabel === 'StudyKart'
+              ? DEFAULT_BRAND_NAME
+              : cfg.theme.loaderLabel,
+          showHeaderLogo: true,
+          showHeaderSubtitle: true,
+        }
+      : undefined;
   return {
     setupCompleted: Boolean(cfg.setupCompleted),
     connectionMode: cfg.connectionMode || 'usb',
@@ -194,8 +231,8 @@ function sanitizePublicConfig(cfg = {}) {
     autoDelete: cfg.autoDelete !== false,
     bwPrinter: cfg.bwPrinter || '',
     colorPrinter: cfg.colorPrinter || '',
-    shopName: cfg.shopName || 'StudyKart',
-    brandName: 'StudyKart',
+    shopName: resolveBrandDisplayName(cfg.shopName),
+    brandName: DEFAULT_BRAND_NAME,
     qrTagline: cfg.qrTagline || 'Scan & Print Instantly • Fast, Private & Auto-Deleted',
     paymentMode: cfg.paymentMode || 'off',
     razorpayKeyId: cfg.razorpayKeyId || '',
@@ -228,10 +265,7 @@ function sanitizePublicConfig(cfg = {}) {
     ),
     subscriptionRazorpayKeyId: cfg.subscriptionRazorpayKeyId || '',
     appVersion: getAppVersionInfo(cfg),
-    theme:
-      cfg.theme && typeof cfg.theme === 'object'
-        ? { ...cfg.theme, showHeaderLogo: true, showHeaderSubtitle: true }
-        : undefined,
+    theme: themeObj,
   };
 }
 
@@ -328,10 +362,13 @@ function createPrintServer({
       timestamp: new Date().toISOString(),
     });
   });
-  const runtimeJwtSecret =
-    (getAppConfig && getAppConfig()?.jwtSecret) ||
-    process.env.JWT_SECRET ||
-    crypto.randomBytes(32).toString('hex');
+  const existingJwtSecret = (getAppConfig && getAppConfig()?.jwtSecret) || process.env.JWT_SECRET;
+  const runtimeJwtSecret = existingJwtSecret || crypto.randomBytes(32).toString('hex');
+  if (!existingJwtSecret && updateAppConfig) {
+    try {
+      Promise.resolve(updateAppConfig({ jwtSecret: runtimeJwtSecret })).catch(() => {});
+    } catch {}
+  }
 
   function getJwtSecret() {
     return (getAppConfig && getAppConfig()?.jwtSecret) || process.env.JWT_SECRET || runtimeJwtSecret;
@@ -407,7 +444,7 @@ function createPrintServer({
       headerHeightPx: 64,
       pageMarginMm: 0,
       logoUrl: '',
-      loaderLabel: 'StudyKart',
+      loaderLabel: DEFAULT_BRAND_NAME,
       showHeaderLogo: true,
       showHeaderSubtitle: true,
       showPrinterPill: true,
@@ -427,7 +464,7 @@ function createPrintServer({
       ...(baseCfg || {}),
       ...NEUTRAL_ACCOUNT_DEFAULTS,
       ...accSettings,
-      shopName: accSettings.shopName || account.shopName || 'StudyKart',
+      shopName: resolveBrandDisplayName(accSettings.shopName || account.shopName),
       shopLogo: account.shopLogo || '',
       rateBwPerPage: Number(
         accSettings.rateBwPerPage ?? account.rateBw ?? NEUTRAL_ACCOUNT_DEFAULTS.rateBwPerPage
@@ -441,7 +478,7 @@ function createPrintServer({
   }
 
   // Extract and verify authenticated account (JWT via Bearer header, query param for SSE, or HttpOnly cookie)
-  function extractAuthAccount(req) {
+  function extractJwtSubject(req) {
     if (!accessStore) return null;
     const authHeader = String(req.headers.authorization || '');
     const cookies = parseCookies(req.headers.cookie || '');
@@ -452,37 +489,75 @@ function createPrintServer({
     if (!rawToken) return null;
     const decoded = verifyJwt(rawToken, getJwtSecret());
     if (!decoded?.sub || decoded.purpose === 'subscription_renewal') return null;
-    const liveAcc = accessStore.getAccountById(decoded.sub);
-    if (!liveAcc) return null;
-    if (liveAcc.status !== 'active') return { blockedError: `Account is ${liveAcc.status}. Contact Head Admin.` };
-    if (new Date(liveAcc.validUntil).getTime() <= Date.now()) {
-      return {
-        blockedError: 'Account premium has expired. Please renew your subscription.',
-        expired: true,
-        account: liveAcc,
-      };
+    return String(decoded.sub);
+  }
+
+  function resolveAuthForReq(req) {
+    const sub = req.authTokenSub !== undefined ? req.authTokenSub : extractJwtSubject(req);
+    req.authTokenSub = sub || null;
+    if (!sub || !accessStore) {
+      req.authAccount = null;
+      req.authBlockedError = null;
+      req.authExpired = false;
+      req.authDeleted = false;
+      return;
     }
-    return liveAcc;
+    const liveAcc = accessStore.getAccountById(sub);
+    if (!liveAcc) {
+      req.authAccount = null;
+      req.authBlockedError = null;
+      req.authExpired = false;
+      req.authDeleted = true;
+      return;
+    }
+    if (liveAcc.status !== 'active') {
+      req.authAccount = null;
+      req.authBlockedError = 'Your account has been suspended. Please contact admin.';
+      req.authExpired = false;
+      req.authDeleted = false;
+      return;
+    }
+    if (new Date(liveAcc.validUntil).getTime() <= Date.now()) {
+      req.authAccount = null;
+      req.authBlockedError = 'Account premium has expired. Please renew your subscription.';
+      req.authExpired = true;
+      req.authDeleted = false;
+      return;
+    }
+    req.authAccount = liveAcc;
+    req.authBlockedError = null;
+    req.authExpired = false;
+    req.authDeleted = false;
   }
 
   app.use((req, _res, next) => {
-    const resolved = extractAuthAccount(req);
-    if (resolved?.blockedError) {
-      req.authBlockedError = resolved.blockedError;
-      req.authExpired = Boolean(resolved.expired);
-      req.authAccount = null;
-    } else {
-      req.authBlockedError = null;
-      req.authExpired = false;
-      req.authAccount = resolved;
-    }
+    resolveAuthForReq(req);
     next();
   });
 
   function requireAuth(requiredRole = null) {
-    return (req, res, next) => {
+    return async (req, res, next) => {
+      if (req.authTokenSub && accessStore?.pullAccountsFromSupabase) {
+        const existing = accessStore.getAccountById(req.authTokenSub);
+        const ttlMs = req._forceAccountSync ? 0 : 5000;
+        await syncAccountsAndBroadcast({
+          username: existing?.username || null,
+          ttlMs,
+        }).catch(() => {});
+        resolveAuthForReq(req);
+      }
       if (req.authBlockedError) {
-        return res.status(403).json({ error: req.authBlockedError, expired: Boolean(req.authExpired) });
+        return res.status(403).json({
+          error: req.authBlockedError,
+          expired: Boolean(req.authExpired),
+          blocked: !req.authExpired,
+        });
+      }
+      if (req.authDeleted) {
+        return res.status(401).json({
+          error: 'Account was deleted or no longer exists. Contact Head Admin.',
+          deleted: true,
+        });
       }
       if (!req.authAccount) {
         return res.status(401).json({ error: 'Authentication required. Please sign in.' });
@@ -555,12 +630,20 @@ function createPrintServer({
     },
   });
 
+  const TARGETED_ACCOUNT_EVENTS = new Set([
+    'config_updated',
+    'mobile_features_updated',
+    'account_updated',
+    'qr_token_rotated',
+    'account_deleted',
+    'session_rotated',
+  ]);
+
   function broadcast(event, data) {
     let outgoing = data;
-    const targetAccountId =
-      event === 'config_updated' || event === 'mobile_features_updated'
-        ? data?._targetAccountId || data?.accountId || null
-        : null;
+    const targetAccountId = TARGETED_ACCOUNT_EVENTS.has(event)
+      ? data?._targetAccountId || data?.accountId || null
+      : null;
     if (outgoing && typeof outgoing === 'object' && '_targetAccountId' in outgoing) {
       const { _targetAccountId, ...rest } = outgoing;
       outgoing = rest;
@@ -573,16 +656,112 @@ function createPrintServer({
     }
     for (const [res, meta] of sseClients.entries()) {
       if (isJobEvent) {
+        if (meta.suspended) continue;
         if (ownerId) {
           if (meta.accountId !== ownerId && meta.portalAccountId !== ownerId) continue;
         } else if (meta.accountId) {
           continue;
         }
       } else if (targetAccountId) {
-        if (meta.accountId !== targetAccountId && meta.portalAccountId !== targetAccountId) continue;
+        const isTarget = meta.accountId === targetAccountId || meta.portalAccountId === targetAccountId;
+        const isHeadAdminWatcher =
+          meta.role === 'head_admin' &&
+          event !== 'config_updated' &&
+          event !== 'session_rotated';
+        if (!isTarget && !isHeadAdminWatcher) continue;
       }
       res.write(payload);
     }
+  }
+
+  function broadcastAccountChanges(updatedAcc, prevAcc = null, flags = {}) {
+    if (!updatedAcc?.id) return;
+    broadcast('account_updated', {
+      accountId: updatedAcc.id,
+      username: updatedAcc.username,
+      account: updatedAcc,
+      token: updatedAcc.shopQrToken,
+    });
+    const mfChanged =
+      flags.mobileFeatures ||
+      (prevAcc && JSON.stringify(prevAcc.mobileFeatures || {}) !== JSON.stringify(updatedAcc.mobileFeatures || {}));
+    if (mfChanged) {
+      broadcast('mobile_features_updated', {
+        accountId: updatedAcc.id,
+        username: updatedAcc.username,
+        token: updatedAcc.shopQrToken,
+        mobileFeatures: updatedAcc.mobileFeatures,
+      });
+    }
+    const qrChanged = flags.qrRotated || (prevAcc && prevAcc.shopQrToken !== updatedAcc.shopQrToken);
+    if (qrChanged) {
+      broadcast('qr_token_rotated', {
+        accountId: updatedAcc.id,
+        username: updatedAcc.username,
+        account: updatedAcc,
+        token: updatedAcc.shopQrToken,
+      });
+      broadcast('session_rotated', {
+        _targetAccountId: updatedAcc.id,
+        token: updatedAcc.shopQrToken,
+      });
+    }
+    const settingsChanged =
+      flags.settingsChanged ||
+      (prevAcc &&
+        (prevAcc.shopName !== updatedAcc.shopName ||
+          prevAcc.rateBw !== updatedAcc.rateBw ||
+          prevAcc.rateColor !== updatedAcc.rateColor ||
+          prevAcc.rateDuplex !== updatedAcc.rateDuplex ||
+          JSON.stringify(prevAcc.settings || {}) !== JSON.stringify(updatedAcc.settings || {})));
+    if (settingsChanged) {
+      const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
+      const publicCfg = sanitizePublicConfig(resolveEffectiveConfig(rawCfg, updatedAcc));
+      broadcast('config_updated', { ...publicCfg, _targetAccountId: updatedAcc.id });
+    }
+  }
+
+  function broadcastAccountDeleted(deletedAcc) {
+    if (!deletedAcc?.id) return;
+    broadcast('account_deleted', {
+      accountId: deletedAcc.id,
+      username: deletedAcc.username,
+      account: deletedAcc,
+      token: deletedAcc.shopQrToken,
+    });
+  }
+
+  let lastFullAccountPullAt = 0;
+  const lastUserAccountPullAt = new Map();
+
+  async function syncAccountsAndBroadcast({ force = false, username = null, ttlMs = 5000 } = {}) {
+    if (!accessStore?.pullAccountsFromSupabase) return { ok: false, skipped: true };
+    const cleanUser = username ? String(username).trim().toLowerCase() : '';
+    const now = Date.now();
+    if (!force && ttlMs > 0) {
+      const lastPull = cleanUser
+        ? Math.max(lastFullAccountPullAt, lastUserAccountPullAt.get(cleanUser) || 0)
+        : lastFullAccountPullAt;
+      if (now - lastPull < ttlMs) {
+        return { ok: true, cached: true };
+      }
+    }
+    const res = await Promise.race([
+      accessStore.pullAccountsFromSupabase({ username: cleanUser || null }),
+      new Promise((resolve) => setTimeout(() => resolve({ ok: false, timeout: true }), 2000)),
+    ]).catch((err) => ({ ok: false, error: err?.message || 'Pull failed' }));
+    if (res?.ok) {
+      const doneAt = Date.now();
+      if (cleanUser) lastUserAccountPullAt.set(cleanUser, doneAt);
+      else lastFullAccountPullAt = doneAt;
+      for (const delAcc of res.deletedAccounts || []) {
+        broadcastAccountDeleted(delAcc);
+      }
+      for (const entry of res.changedAccounts || []) {
+        broadcastAccountChanges(entry.after, entry.before);
+      }
+    }
+    return res;
   }
 
   function safeDeleteFile(filePath) {
@@ -658,6 +837,11 @@ function createPrintServer({
   }
 
   // Static assets for desktop UI, offline PDF-lib & PDF.js, and mobile upload portal
+  app.get('/favicon.ico', (_req, res) => {
+    const icoPath = path.join(__dirname, 'build', 'icon.ico');
+    if (fs.existsSync(icoPath)) return res.sendFile(icoPath);
+    return res.sendFile(path.join(__dirname, 'public', 'logo.png'));
+  });
   app.use('/assets', express.static(path.join(__dirname, 'public')));
   app.get('/assets/pdf-lib.min.js', (_req, res) => {
     res.sendFile(path.join(__dirname, 'node_modules', 'pdf-lib', 'dist', 'pdf-lib.min.js'));
@@ -710,8 +894,11 @@ function createPrintServer({
     const resolved = resolveQrToken(req.params.token);
     if (!resolved.valid) {
       return res.status(403).send(
-        `<html><body style="font-family:Inter,sans-serif;text-align:center;padding:40px;background:#F8FAFC;color:#0F172A;">` +
+        `<!DOCTYPE html><html><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${DEFAULT_BRAND_NAME} — QR Unavailable</title><link rel="icon" type="image/svg+xml" href="/assets/logo.svg" /></head>` +
+          `<body style="font-family:Inter,sans-serif;text-align:center;padding:40px;background:#F8FAFC;color:#0F172A;">` +
+          `<img src="/assets/logo.svg" alt="${DEFAULT_BRAND_NAME}" width="56" height="56" style="border-radius:14px;margin-bottom:12px;" />` +
           `<h2>QR Session Unavailable</h2><p>${sanitizeText(resolved.reason, 200)}</p>` +
+          `<p style="font-size:12px;color:#64748b;margin-top:20px;">${DEFAULT_BRAND_NAME}</p>` +
           `</body></html>`
       );
     }
@@ -731,8 +918,11 @@ function createPrintServer({
         portalAccountId = resolved.account.id;
       }
     }
+    const sseAccountId = req.authAccount?.id || (!req.authDeleted ? req.authTokenSub : null) || null;
     sseClients.set(res, {
-      accountId: req.authAccount?.id || null,
+      accountId: sseAccountId,
+      role: req.authAccount?.role || null,
+      suspended: Boolean(req.authBlockedError),
       portalAccountId,
     });
     res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
@@ -741,9 +931,46 @@ function createPrintServer({
 
   let actualPort = port;
 
+  function buildShopUploadUrl(req, activeToken) {
+    const lanIp = getLocalLanIp();
+    const forwardedHost = String(req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim();
+    const forwardedProto = String(req.get('x-forwarded-proto') || req.protocol || 'http')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto = forwardedProto === 'https' ? 'https' : 'http';
+    const isLocalOrLoopbackHost =
+      !forwardedHost || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)(:\d+)?$/i.test(forwardedHost);
+    return !isLocalOrLoopbackHost
+      ? `${proto}://${forwardedHost}/u/${activeToken}`
+      : `http://${lanIp}:${actualPort}/u/${activeToken}`;
+  }
+
   app.get('/api/session', async (req, res) => {
+    if (accessStore?.pullAccountsFromSupabase) {
+      const existing = !req.query.token && req.authTokenSub ? accessStore.getAccountById(req.authTokenSub) : null;
+      await syncAccountsAndBroadcast({
+        username: req.query.token ? null : existing?.username || null,
+        ttlMs: 0,
+      }).catch(() => {});
+      if (!req.query.token && req.authTokenSub) {
+        resolveAuthForReq(req);
+      }
+    }
     if (!req.query.token && req.authBlockedError) {
-      return res.status(403).json({ error: req.authBlockedError, expired: Boolean(req.authExpired) });
+      return res.status(403).json({
+        error: req.authBlockedError,
+        expired: Boolean(req.authExpired),
+        blocked: !req.authExpired,
+      });
+    }
+    if (!req.query.token && req.authDeleted) {
+      return res.status(401).json({
+        error: 'Account was deleted or no longer exists. Contact Head Admin.',
+        deleted: true,
+      });
     }
     const lanIp = getLocalLanIp();
     const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
@@ -763,19 +990,7 @@ function createPrintServer({
     const publicCfg = sanitizePublicConfig(effectiveCfg);
 
     const activeToken = targetAcc?.shopQrToken || sessionToken;
-    const forwardedHost = String(req.get('x-forwarded-host') || req.get('host') || '')
-      .split(',')[0]
-      .trim();
-    const forwardedProto = String(req.get('x-forwarded-proto') || req.protocol || 'http')
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    const proto = forwardedProto === 'https' ? 'https' : 'http';
-    const isLocalOrLoopbackHost =
-      !forwardedHost || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)(:\d+)?$/i.test(forwardedHost);
-    const uploadUrl = !isLocalOrLoopbackHost
-      ? `${proto}://${forwardedHost}/u/${activeToken}`
-      : `http://${lanIp}:${actualPort}/u/${activeToken}`;
+    const uploadUrl = buildShopUploadUrl(req, activeToken);
     const qrDataUrl = await QRCode.toDataURL(uploadUrl, {
       width: 320,
       margin: 2,
@@ -789,14 +1004,15 @@ function createPrintServer({
       smart_doc_enhancer: true,
       multi_page_nup: true,
       custom_passport_count: false,
+      invoice_download: true,
     };
     const activeFeatures = targetAcc?.mobileFeatures || defaultFeatures;
 
     const shopMeta = targetAcc
       ? {
           ...publicCfg,
-          shopName: targetAcc.shopName || publicCfg.shopName || 'StudyKart',
-          brandName: 'StudyKart',
+          shopName: resolveBrandDisplayName(targetAcc.shopName || publicCfg.shopName),
+          brandName: DEFAULT_BRAND_NAME,
           shopLogo: targetAcc.shopLogo || '',
           mobileFeatures: activeFeatures,
           rateBwPerPage: Number(targetAcc.rateBw ?? publicCfg.rateBwPerPage),
@@ -805,6 +1021,7 @@ function createPrintServer({
         }
       : { ...publicCfg, mobileFeatures: activeFeatures };
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       token: activeToken,
       permanent: Boolean(targetAcc?.shopQrToken),
@@ -818,7 +1035,7 @@ function createPrintServer({
       shop: {
         id: targetAcc?.id || null,
         shopName: shopMeta.shopName,
-        brandName: 'StudyKart',
+        brandName: DEFAULT_BRAND_NAME,
         shopLogo: shopMeta.shopLogo || '',
         mobileFeatures: activeFeatures,
       },
@@ -829,9 +1046,9 @@ function createPrintServer({
     if (requireAccount && !req.authAccount) {
       return res.status(401).json({ error: 'Authentication required to reset Shop QR Code.' });
     }
-    const lanIp = getLocalLanIp();
     let newToken = sessionToken;
     let updatedAccount = null;
+    const prevAcc = req.authAccount || null;
 
     if (req.authAccount && accessStore) {
       const rotated = await accessStore.rotateShopQrToken(req.authAccount.id);
@@ -845,13 +1062,17 @@ function createPrintServer({
       newToken = sessionToken;
     }
 
-    const uploadUrl = `http://${lanIp}:${actualPort}/u/${newToken}`;
+    const uploadUrl = buildShopUploadUrl(req, newToken);
     const qrDataUrl = await QRCode.toDataURL(uploadUrl, {
       width: 320,
       margin: 2,
       color: { dark: '#0f172a', light: '#ffffff' },
     });
-    broadcast('session_rotated', { token: newToken, uploadUrl });
+    if (updatedAccount) {
+      broadcastAccountChanges(updatedAccount, prevAcc, { qrRotated: true });
+    } else {
+      broadcast('session_rotated', { token: newToken, uploadUrl });
+    }
     res.json({ token: newToken, uploadUrl, qrDataUrl, account: updatedAccount });
   }
 
@@ -870,6 +1091,7 @@ function createPrintServer({
   app.get('/api/config', (req, res) => {
     const rawCfg = getAppConfig ? getAppConfig() : { autoDelete };
     const effCfg = resolveEffectiveConfig(rawCfg, req.authAccount);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ config: sanitizePublicConfig(effCfg) });
   });
 
@@ -915,6 +1137,12 @@ function createPrintServer({
   async function handleUpdateConfig(req, res, isSettingsEndpoint = false) {
     const rawCfg = getAppConfig ? getAppConfig() : {};
     const body = { ...(req.body || {}) };
+    if (body.razorpayKeySecret !== undefined && !String(body.razorpayKeySecret).trim()) {
+      delete body.razorpayKeySecret;
+    }
+    if (body.subscriptionRazorpayKeySecret !== undefined && !String(body.subscriptionRazorpayKeySecret).trim()) {
+      delete body.subscriptionRazorpayKeySecret;
+    }
     if (req.authAccount?.role !== 'head_admin') {
       stripAdminOnlyConfigFields(body);
     }
@@ -959,7 +1187,11 @@ function createPrintServer({
       }
       const effCfg = resolveEffectiveConfig(latestBaseCfg, latestAcc);
       const publicCfg = sanitizePublicConfig(effCfg);
-      broadcast('config_updated', { ...publicCfg, _targetAccountId: latestAcc.id });
+      if (Object.keys(accountPatch).length > 0) {
+        broadcastAccountChanges(latestAcc, req.authAccount, { settingsChanged: true });
+      } else {
+        broadcast('config_updated', { ...publicCfg, _targetAccountId: latestAcc.id });
+      }
       if (isSettingsEndpoint) {
         return res.json({ autoDelete: publicCfg.autoDelete, config: publicCfg, account: latestAcc });
       }
@@ -992,7 +1224,7 @@ function createPrintServer({
     return {
       accountId: acc.id,
       username: acc.username,
-      shopName: acc.shopName || 'StudyKart',
+      shopName: resolveBrandDisplayName(acc.shopName),
       validUntil: acc.validUntil,
       renewalDays,
       feeInr,
@@ -1015,7 +1247,7 @@ function createPrintServer({
     if (!upi) return info;
     try {
       const pa = encodeURIComponent(upi);
-      const pn = encodeURIComponent('StudyKart Subscription');
+      const pn = encodeURIComponent(`${DEFAULT_BRAND_NAME} Subscription`);
       const tn = encodeURIComponent(`Renew ${info.username}`);
       const upiUrl = `upi://pay?pa=${pa}&pn=${pn}&am=${Number(info.feeInr || 499).toFixed(2)}&cu=INR&tn=${tn}`;
       const upiQrDataUrl = await QRCode.toDataURL(upiUrl, { width: 200, margin: 1 });
@@ -1038,7 +1270,7 @@ function createPrintServer({
     }
     const acc = accessStore.getAccountById(decoded.sub);
     if (!acc) return { error: 'Account not found', status: 404 };
-    if (acc.status !== 'active') return { error: `Account is ${acc.status}. Contact Head Admin.`, status: 403 };
+    if (acc.status !== 'active') return { error: 'Your account has been suspended. Please contact admin.', status: 403 };
     return { account: acc };
   }
 
@@ -1081,6 +1313,13 @@ function createPrintServer({
       });
     }
     if (!result.ok) {
+      if (result.blocked) {
+        return res.status(403).json({
+          error: result.error,
+          blocked: true,
+          status: result.status || 'suspended',
+        });
+      }
       noteLoginFail(ip);
       return res.status(403).json({ error: result.error });
     }
@@ -1094,7 +1333,7 @@ function createPrintServer({
     );
     res.setHeader(
       'Set-Cookie',
-      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`
+      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${PERSISTENT_SESSION_MAX_AGE}`
     );
     res.json({ token: jwt, account: result.account });
   });
@@ -1111,7 +1350,7 @@ function createPrintServer({
     const jwt = createJwt({ sub: acc.id, username: acc.username, role: acc.role }, getJwtSecret());
     res.setHeader(
       'Set-Cookie',
-      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`
+      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${PERSISTENT_SESSION_MAX_AGE}`
     );
     res.json({ active: true, token: jwt, account: acc });
   });
@@ -1141,7 +1380,7 @@ function createPrintServer({
       });
       const orderData = await rzpRes.json();
       if (!rzpRes.ok) {
-        return res.status(400).json({ error: orderData?.error?.description || 'Failed to create Razorpay order' });
+        return res.status(400).json({ error: formatRazorpayOrderError(rzpRes.status, orderData) });
       }
       subOrders.set(orderData.id, { accountId: acc.id, feeInr: info.feeInr, renewalDays: info.renewalDays });
       res.json({
@@ -1151,7 +1390,7 @@ function createPrintServer({
         keyId: cfg.subscriptionRazorpayKeyId,
         feeInr: info.feeInr,
         renewalDays: info.renewalDays,
-        shopName: acc.shopName || 'StudyKart',
+        shopName: resolveBrandDisplayName(acc.shopName),
       });
     } catch (err) {
       res.status(502).json({ error: err?.message || 'Unable to reach Razorpay API' });
@@ -1192,7 +1431,7 @@ function createPrintServer({
     );
     res.setHeader(
       'Set-Cookie',
-      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${12 * 3600}`
+      `sk_token=${encodeURIComponent(jwt)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${PERSISTENT_SESSION_MAX_AGE}`
     );
     res.json({ verified: true, token: jwt, account: extended.account, addedDays: extended.addedDays });
   });
@@ -1237,6 +1476,9 @@ function createPrintServer({
     });
     if (!out.ok) return res.status(out.statusCode || 400).json({ error: out.error });
     broadcast('renewal_request_updated', { type: 'reviewed', request: out.request, account: out.account || null });
+    if (out.account) {
+      broadcastAccountChanges(out.account, null);
+    }
     res.json(out);
   });
 
@@ -1245,12 +1487,24 @@ function createPrintServer({
     res.json({ ok: true });
   });
 
-  app.get('/api/profile', requireAuth(), (req, res) => {
+  const forceProfileRefresh = (req, _res, next) => {
+    req._forceAccountSync = true;
+    next();
+  };
+
+  app.get('/api/profile', forceProfileRefresh, requireAuth(), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ account: req.authAccount });
+  });
+
+  app.get('/api/auth/me', forceProfileRefresh, requireAuth(), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ account: req.authAccount });
   });
 
   app.patch('/api/profile', requireAuth(), async (req, res) => {
     if (!accessStore) return res.status(503).json({ error: 'Account store not initialized' });
+    const prevAcc = req.authAccount;
     const { shopName, shopLogo, password, rateBw, rateColor, rateDuplex, mobileFeatures } = req.body || {};
     const result = await accessStore.updateAccount(req.authAccount.id, {
       shopName: shopName !== undefined ? sanitizeText(shopName, 80) : undefined,
@@ -1262,13 +1516,13 @@ function createPrintServer({
       mobileFeatures,
     });
     if (result?.error) return res.status(result.statusCode || 400).json({ error: result.error });
-    if (mobileFeatures) {
-      broadcast('mobile_features_updated', {
-        accountId: result.account.id,
-        token: result.account.shopQrToken,
-        mobileFeatures: result.account.mobileFeatures,
-      });
-    }
+    broadcastAccountChanges(result.account, prevAcc, {
+      mobileFeatures: Boolean(mobileFeatures && typeof mobileFeatures === 'object'),
+      settingsChanged: Boolean(
+        shopName !== undefined || rateBw !== undefined || rateColor !== undefined || rateDuplex !== undefined
+      ),
+    });
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ account: result.account });
   });
 
@@ -1294,6 +1548,7 @@ function createPrintServer({
     if (accessStore.pullAccountsFromSupabase) {
       await accessStore.pullAccountsFromSupabase().catch(() => {});
     }
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ accounts: accessStore.listAccounts() });
   });
 
@@ -1313,6 +1568,7 @@ function createPrintServer({
     const qrDataUrl = uploadUrl
       ? await QRCode.toDataURL(uploadUrl, { width: 260, margin: 2, color: { dark: '#0f172a', light: '#ffffff' } })
       : '';
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ account: acc, uploadUrl, qrDataUrl });
   });
 
@@ -1324,7 +1580,7 @@ function createPrintServer({
         ...body,
         username: sanitizeText(body.username, 100),
         shopName: sanitizeText(body.shopName, 80),
-        brandName: sanitizeText(body.brandName || 'StudyKart', 80),
+        brandName: sanitizeText(body.brandName || DEFAULT_BRAND_NAME, 80),
       });
       res.status(201).json({ account });
     } catch (err) {
@@ -1334,30 +1590,88 @@ function createPrintServer({
 
   app.patch('/api/admin/accounts/:id', requireAuth('head_admin'), async (req, res) => {
     if (!accessStore) return res.status(503).json({ error: 'Account store not initialized' });
+    const prevAcc = accessStore.getAccountById(req.params.id);
     const body = req.body || {};
+    const settingsPatch =
+      body.settings && typeof body.settings === 'object' ? { ...body.settings } : {};
+    let hasTopScopedSetting = false;
+    for (const k of ACCOUNT_SCOPED_CONFIG_KEYS) {
+      if (body[k] !== undefined && k !== 'shopName' && k !== 'rateBwPerPage' && k !== 'rateColorPerPage') {
+        settingsPatch[k] = body[k];
+        hasTopScopedSetting = true;
+      }
+    }
+    if (body.shopName !== undefined) {
+      settingsPatch.shopName = sanitizeText(body.shopName, 80);
+    }
+    if (body.rateBw !== undefined) settingsPatch.rateBwPerPage = Number(body.rateBw);
+    if (body.rateColor !== undefined) settingsPatch.rateColorPerPage = Number(body.rateColor);
     const result = await accessStore.updateAccount(req.params.id, {
       ...body,
       username: body.username !== undefined ? sanitizeText(body.username, 100) : undefined,
       shopName: body.shopName !== undefined ? sanitizeText(body.shopName, 80) : undefined,
       brandName: body.brandName !== undefined ? sanitizeText(body.brandName, 80) : undefined,
+      ...(Object.keys(settingsPatch).length > 0 ? { settings: settingsPatch } : {}),
     });
     if (result?.error) return res.status(result.statusCode || 400).json({ error: result.error });
     const updatedAcc = result.account || result;
-    if (body.mobileFeatures) {
-      broadcast('mobile_features_updated', {
-        accountId: updatedAcc.id,
-        token: updatedAcc.shopQrToken,
-        mobileFeatures: updatedAcc.mobileFeatures,
-      });
-    }
+    broadcastAccountChanges(updatedAcc, prevAcc, {
+      mobileFeatures: Boolean(body.mobileFeatures && typeof body.mobileFeatures === 'object'),
+      qrRotated: body.resetQrToken === true,
+      settingsChanged: Boolean(
+        hasTopScopedSetting ||
+          body.settings ||
+          body.shopName !== undefined ||
+          body.rateBw !== undefined ||
+          body.rateColor !== undefined ||
+          body.rateDuplex !== undefined
+      ),
+    });
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ account: updatedAcc });
+  });
+
+  app.patch('/api/admin/accounts/:id/status', requireAuth('head_admin'), async (req, res) => {
+    if (!accessStore) return res.status(503).json({ error: 'Account store not initialized' });
+    const prevAcc = accessStore.getAccountById(req.params.id);
+    const body = req.body || {};
+    const result = await accessStore.updateAccount(req.params.id, {
+      status: body.status,
+      addDays: body.addDays,
+      validUntil: body.validUntil,
+    });
+    if (result?.error) return res.status(result.statusCode || 400).json({ error: result.error });
+    const updatedAcc = result.account || result;
+    broadcastAccountChanges(updatedAcc, prevAcc);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ account: updatedAcc });
+  });
+
+  app.post('/api/admin/accounts/:id/rotate-qr', requireAuth('head_admin'), async (req, res) => {
+    if (!accessStore) return res.status(503).json({ error: 'Account store not initialized' });
+    const prevAcc = accessStore.getAccountById(req.params.id);
+    const rotated = await accessStore.rotateShopQrToken(req.params.id);
+    if (rotated?.error) return res.status(rotated.statusCode || 400).json({ error: rotated.error });
+    const updatedAcc = rotated.account || rotated;
+    const uploadUrl = buildShopUploadUrl(req, updatedAcc.shopQrToken);
+    const qrDataUrl = await QRCode.toDataURL(uploadUrl, {
+      width: 320,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+    broadcastAccountChanges(updatedAcc, prevAcc, { qrRotated: true });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ account: updatedAcc, token: updatedAcc.shopQrToken, uploadUrl, qrDataUrl });
   });
 
   app.delete('/api/admin/accounts/:id', requireAuth('head_admin'), async (req, res) => {
     if (!accessStore) return res.status(503).json({ error: 'Account store not initialized' });
     const result = await accessStore.deleteAccount(req.params.id);
     if (result?.error) return res.status(result.statusCode || 400).json({ error: result.error });
-    res.json({ deleted: true });
+    if (result.account) {
+      broadcastAccountDeleted(result.account);
+    }
+    res.json({ deleted: true, account: result.account || null });
   });
 
   app.get('/api/app/version', (_req, res) => {
@@ -1491,7 +1805,7 @@ function createPrintServer({
       const hb = await accessStore.recordTerminalHeartbeat({
         terminalId: req.body?.terminalId || `term_${req.authAccount.id.slice(0, 8)}`,
         shopUserId: req.authAccount.id,
-        shopName: req.authAccount.shopName || 'StudyKart',
+        shopName: resolveBrandDisplayName(req.authAccount.shopName),
         localIp: getLocalLanIp(),
         appVersion: sanitizeText(req.body?.appVersion || '1.0.0', 24) || '1.0.0',
         activeQueueCount: req.body?.activeQueueCount ?? activeQueueCount,
@@ -1558,7 +1872,7 @@ function createPrintServer({
     try {
       const created = await accessStore.createSupportTicket({
         userId: req.authAccount.id,
-        shopName: req.authAccount.shopName || 'StudyKart',
+        shopName: resolveBrandDisplayName(req.authAccount.shopName),
         username: req.authAccount.username,
         subject: sanitizeText(req.body?.subject, 160),
         message: sanitizeText(req.body?.message, 2000),
@@ -1691,6 +2005,7 @@ function createPrintServer({
 
     if (!isPdf) {
       const marginMm = Math.max(0, Math.min(20, Number(job.pageMarginMm ?? 0)));
+      const keyQ = req.query.internalKey ? `?internalKey=${encodeURIComponent(String(req.query.internalKey))}` : '';
       return res.send(`<!DOCTYPE html>
 <html>
 <head>
@@ -1711,7 +2026,7 @@ function createPrintServer({
 </head>
 <body>
   <div class="orient-pill">${isLandscape ? 'Landscape' : 'Portrait'} &bull; ${job.paperSize || 'A4'} &bull; ${marginMm <= 0 ? 'No Margin (Nano)' : marginMm + 'mm Margin'}</div>
-  <div class="sheet-frame"><img id="docImg" src="/api/jobs/${job.id}/file" /></div>
+  <div class="sheet-frame"><img id="docImg" src="/api/jobs/${job.id}/file${keyQ}" /></div>
   <script>
     window.__PRINT_READY__ = false;
     const img = document.getElementById('docImg');
@@ -1980,7 +2295,7 @@ function createPrintServer({
     let upiInfo = null;
     if (requiresPayment && upiActive) {
       const pa = encodeURIComponent(cfg.upiId);
-      const pn = encodeURIComponent(cfg.shopName || 'Study Card Print');
+      const pn = encodeURIComponent(resolveBrandDisplayName(cfg.shopName));
       const tn = encodeURIComponent(`Print Job ${id}`);
       const upiUrl = `upi://pay?pa=${pa}&pn=${pn}&am=${amountInr.toFixed(2)}&cu=INR&tn=${tn}`;
       const upiQrDataUrl = await QRCode.toDataURL(upiUrl, { width: 240, margin: 1 });
@@ -2029,7 +2344,7 @@ function createPrintServer({
       });
       const orderData = await rzpRes.json();
       if (!rzpRes.ok) {
-        return res.status(400).json({ error: orderData?.error?.description || 'Failed to create Razorpay order' });
+        return res.status(400).json({ error: formatRazorpayOrderError(rzpRes.status, orderData) });
       }
       job.razorpayOrderId = orderData.id;
       res.json({
@@ -2037,7 +2352,7 @@ function createPrintServer({
         amountPaise: orderData.amount,
         currency: orderData.currency,
         keyId: cfg.razorpayKeyId,
-        shopName: cfg.shopName || 'StudyKart',
+        shopName: resolveBrandDisplayName(cfg.shopName),
       });
     } catch (err) {
       res.status(502).json({ error: err?.message || 'Unable to reach Razorpay API' });
@@ -2198,6 +2513,7 @@ function createPrintServer({
     internalPrintKey,
     getJob: (id) => jobs.get(id) || null,
     updateJobStatus,
+    syncAccountsNow: () => syncAccountsAndBroadcast({ force: true }),
     start() {
       return new Promise((resolve) => {
         httpServer = app.listen(port, '0.0.0.0', () => {
@@ -2211,7 +2527,7 @@ function createPrintServer({
       for (const job of jobs.values()) {
         safeDeleteFile(job.filePath);
       }
-      for (const res of sseClients) {
+      for (const res of sseClients.keys()) {
         res.end();
       }
       sseClients.clear();

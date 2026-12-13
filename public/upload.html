@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StudyKart — Customer Print Portal</title>
+  <title>StudyKart Print QR — Customer Upload</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="alternate icon" type="image/png" href="/assets/logo.png" />
   <script src="/assets/pdf-lib.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -218,6 +220,9 @@
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+    .row > * {
+      min-width: 0;
+    }
     .btn {
       width: 100%;
       height: 48px;
@@ -351,12 +356,12 @@
 <body>
   <div class="hero-bar">
     <div style="display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:4px;">
-      <div id="mobileShopLogo" style="width:44px; height:44px; border-radius:11px; overflow:hidden; background:#0F172A; border:1px solid rgba(2,132,199,0.55); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-        <svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" rx="9" fill="#0F172A"/><path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/><circle cx="29" cy="11" r="3.5" fill="#0284C7"/></svg>
+      <div id="mobileShopLogo" style="width:46px; height:46px; border-radius:11px; overflow:hidden; background:transparent; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+        <img src="/assets/logo.svg" alt="StudyKart Print QR" width="46" height="46" style="width:100%; height:100%; object-fit:contain; display:block;" />
       </div>
       <div style="text-align:left;">
-        <h1 id="shopTitle" style="margin:0; font-size:21px; font-weight:800; line-height:1.15;">StudyKart</h1>
-        <div id="shopBrandSub" style="font-size:12px; font-weight:600; color:#94a3b8;">StudyKart</div>
+        <h1 id="shopTitle" style="margin:0; font-size:21px; font-weight:800; line-height:1.15;">StudyKart Print QR</h1>
+        <div id="shopBrandSub" style="font-size:12px; font-weight:600; color:#94a3b8;">StudyKart Print QR</div>
       </div>
     </div>
     <p id="shopTagline">Scan &amp; Print Instantly &bull; Auto-deleted after printing</p>
@@ -400,8 +405,8 @@
               <div id="fileLabel" style="font-weight:700; color:#0f172a; font-size:14px;">Tap or drop PDF, JPG, or PNG</div>
               <div style="font-size:11.5px; color:#64748b; margin-top:3px;">Images open instant crop &amp; rotate controls before printing</div>
               <div class="dropzone-pills"><span>PDF</span><span>JPG</span><span>PNG</span><span>Live Preview</span></div>
-              <input type="file" id="fileInput" accept=".pdf,image/*" required hidden />
             </div>
+            <input type="file" id="fileInput" accept=".pdf,image/*" hidden />
           </div>
 
           <div id="cropBox" class="crop-box">
@@ -837,7 +842,7 @@
       <button type="button" class="btn" id="btnOpenInvoice" style="display:none; margin-top:10px;">View &amp; Download Invoice</button>
     </div>
 
-    <p class="privacy-note">Your files stay on the shop's local network and are automatically purged after printing.</p>
+    <p class="privacy-note">Powered by <strong>StudyKart Print QR</strong> &bull; Your files stay on the shop's local network and are automatically purged after printing.</p>
   </div>
 
   <!-- MOBILE ID CARD STEP-BY-STEP CROPPER MODAL -->
@@ -862,7 +867,7 @@
     <div style="width:100%; max-width:400px; background:#fff; border-radius:20px; padding:20px; box-shadow:0 20px 40px rgba(0,0,0,0.25);">
       <div style="text-align:center; margin-bottom:12px;">
         <div style="display:inline-block; background:#dcfce7; color:#15803d; font-size:11px; font-weight:800; padding:4px 10px; border-radius:999px; margin-bottom:6px;">PRINT COMPLETE</div>
-        <h2 id="invShopName" style="margin:0; font-size:20px; color:#0f172a;">StudyKart</h2>
+        <h2 id="invShopName" style="margin:0; font-size:20px; color:#0f172a;">StudyKart Print QR</h2>
         <p id="invDate" style="margin:2px 0 0; font-size:11px; color:#64748b;"></p>
       </div>
       <div style="border-top:1px dashed #cbd5e1; border-bottom:1px dashed #cbd5e1; padding:12px 0; font-size:13px; display:flex; flex-direction:column; gap:6px;">
@@ -879,9 +884,16 @@
   </div>
 
   <script>
+    const DEFAULT_BRAND_NAME = 'StudyKart Print QR';
+    function resolveShopDisplayName(raw) {
+      const clean = String(raw || '').trim();
+      if (!clean || clean === 'StudyKart' || clean === 'Study Card Print') return DEFAULT_BRAND_NAME;
+      return clean;
+    }
+
     const token = window.location.pathname.split('/').filter(Boolean).pop();
     let shopCfg = {
-      shopName: 'Study Card Print',
+      shopName: DEFAULT_BRAND_NAME,
       qrTagline: 'Scan & Print Instantly • Auto-deleted after printing',
       paymentMode: 'off',
       rateBwPerPage: 2,
@@ -919,7 +931,85 @@
       smart_doc_enhancer: true,
       multi_page_nup: true,
       custom_passport_count: false,
+      invoice_download: true,
     };
+    const ACTIVE_JOB_STORAGE_KEY = 'sk_mobile_active_job_' + (token || 'default');
+
+    function saveActiveJobSnapshot(job) {
+      if (!job?.id) return;
+      try {
+        sessionStorage.setItem(
+          ACTIVE_JOB_STORAGE_KEY,
+          JSON.stringify({
+            id: job.id,
+            originalName: job.originalName,
+            pageCount: job.pageCount,
+            copies: job.copies,
+            colorMode: job.colorMode,
+            paperSize: job.paperSize,
+            amountInr: job.amountInr,
+            status: job.status,
+            paymentStatus: job.paymentStatus,
+            errorMessage: job.errorMessage || '',
+          })
+        );
+      } catch {}
+    }
+
+    function syncInvoiceButtonVisibility() {
+      const btn = document.getElementById('btnOpenInvoice');
+      if (!btn) return;
+      const canShow =
+        activeMobileFeatures.invoice_download !== false &&
+        Boolean(activeJobData) &&
+        (activeJobData.status === 'printed' || activeJobData.paymentStatus === 'paid');
+      btn.style.display = canShow ? 'block' : 'none';
+      if (activeMobileFeatures.invoice_download === false) {
+        const invModal = document.getElementById('invoiceModal');
+        if (invModal && invModal.style.display !== 'none') {
+          invModal.style.display = 'none';
+        }
+      }
+    }
+
+    function renderActiveJobStatus(job) {
+      if (!job) return;
+      activeJobId = job.id;
+      activeJobData = job;
+      saveActiveJobSnapshot(job);
+      if (job.paymentStatus === 'paid') {
+        document.getElementById('paymentBox').style.display = 'none';
+      }
+      const statusBox = document.getElementById('statusBox');
+      const title = document.getElementById('statusTitle');
+      const desc = document.getElementById('statusDesc');
+      if (job.status === 'printing') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Printing Now...';
+        desc.textContent = 'Your document is currently printing at the counter.';
+      } else if (job.status === 'printed') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Printed & Auto-Deleted!';
+        desc.textContent = 'Your file has been printed and purged from the shop computer.';
+      } else if (job.status === 'error') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Print Error at Counter';
+        desc.textContent = job.errorMessage || 'Please check with the shopkeeper.';
+      } else if (job.status === 'rejected') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Job Rejected & Purged';
+        desc.textContent = 'Please check with the shopkeeper.';
+      } else if (job.paymentStatus === 'paid') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Payment Verified! Printing Now...';
+        desc.textContent = `Paid ₹${job.amountInr || 0} • Sent to printer`;
+      } else if (job.status === 'queued') {
+        statusBox.style.display = 'block';
+        title.textContent = 'Sent to Print Counter!';
+        desc.textContent = `Job ID: ${job.id} • Verified & Queued`;
+      }
+      syncInvoiceButtonVisibility();
+    }
     const TAB_FEATURE_MAP = {
       idcard: 'id_card_a4',
       passport: 'passport_photo',
@@ -945,6 +1035,7 @@
         smart_doc_enhancer: flags.smart_doc_enhancer !== false,
         multi_page_nup: flags.multi_page_nup !== false,
         custom_passport_count: flags.custom_passport_count === true,
+        invoice_download: flags.invoice_download !== false,
       };
       const optCustom = document.getElementById('optMobPassCustom');
       const passSel = document.getElementById('mPassCount');
@@ -970,6 +1061,7 @@
       if (needsFallback) {
         document.querySelector('#mobileTabsNav .tab-btn[data-tab="file"]')?.click();
       }
+      syncInvoiceButtonVisibility();
     }
 
     function openRequestedToolFromHashOrQuery() {
@@ -1016,27 +1108,76 @@
       dyn.textContent = `
         .hero-bar { border-bottom-color: ${pColor} !important; background: ${hBg} !important; }
         .tab-btn.active { background: ${pColor} !important; color: #fff !important; }
+        .pill-choice.active { background: ${pColor} !important; border-color: ${pColor} !important; color: #fff !important; }
+        .btn { background: ${pColor} !important; }
         .btn-sticky-48 { background: ${pColor} !important; }
+        #pdfPageBadge { background: ${pColor} !important; }
         .card { border-radius: ${radius}px !important; }
       `;
+    }
+
+    async function restoreActiveJobSnapshot() {
+      try {
+        const raw = sessionStorage.getItem(ACTIVE_JOB_STORAGE_KEY);
+        if (!raw) {
+          syncInvoiceButtonVisibility();
+          return;
+        }
+        const saved = JSON.parse(raw);
+        if (!saved?.id) {
+          syncInvoiceButtonVisibility();
+          return;
+        }
+        let latest = saved;
+        try {
+          const jRes = await fetch('/api/jobs/' + encodeURIComponent(saved.id), { cache: 'no-store' });
+          if (jRes.ok) {
+            const jData = await jRes.json();
+            if (jData?.job) latest = jData.job;
+          }
+        } catch {}
+        if (latest.status === 'printed' || latest.status === 'printing' || latest.paymentStatus === 'paid') {
+          renderActiveJobStatus(latest);
+        } else {
+          activeJobId = latest.id;
+          activeJobData = latest;
+          syncInvoiceButtonVisibility();
+        }
+      } catch {
+        syncInvoiceButtonVisibility();
+      }
+    }
+
+    async function refreshPortalFeatureFlags() {
+      try {
+        const res = await fetch('/api/session?token=' + encodeURIComponent(token), { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        applyMobileFeatureFlags(data.mobileFeatures || data.shop?.mobileFeatures || {});
+      } catch {}
     }
 
     // Load Shop Config (Public sanitized fields only — no secrets!)
     async function initPortalConfig() {
       try {
-        const res = await fetch('/api/session?token=' + encodeURIComponent(token));
+        const res = await fetch('/api/session?token=' + encodeURIComponent(token), { cache: 'no-store' });
         const data = await res.json();
         if (data.config) {
           shopCfg = { ...shopCfg, ...data.config };
           applyMobileTheme(shopCfg.theme);
-          const shopDisplay = data.shop?.shopName || shopCfg.shopName || 'StudyKart';
+          const shopDisplay = resolveShopDisplayName(data.shop?.shopName || shopCfg.shopName);
           const logoUrl = data.shop?.shopLogo || shopCfg.shopLogo || '';
           document.getElementById('shopTitle').textContent = shopDisplay;
-          document.getElementById('shopBrandSub').textContent = 'StudyKart';
+          document.getElementById('shopBrandSub').textContent = DEFAULT_BRAND_NAME;
           if (logoUrl && /^data:image\//i.test(logoUrl)) {
-            document.getElementById('mobileShopLogo').innerHTML = `<img src="${logoUrl}" alt="Shop Logo" style="width:100%;height:100%;object-fit:cover;" />`;
+            document.getElementById('mobileShopLogo').innerHTML = `<img src="${logoUrl}" alt="Shop Logo" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
+          } else {
+            document.getElementById('mobileShopLogo').innerHTML = `<img src="/assets/logo.svg" alt="${DEFAULT_BRAND_NAME}" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
           }
-          document.title = `${shopDisplay} — StudyKart Print Portal`;
+          document.title =
+            shopDisplay === DEFAULT_BRAND_NAME
+              ? `${DEFAULT_BRAND_NAME} — Customer Upload`
+              : `${shopDisplay} — ${DEFAULT_BRAND_NAME}`;
           document.getElementById('shopTagline').textContent = shopCfg.qrTagline || '';
           document.getElementById('duplexToggle').checked = shopCfg.defaultDuplex === true;
           applyMobileFeatureFlags(data.mobileFeatures || data.shop?.mobileFeatures || {});
@@ -1046,9 +1187,17 @@
             document.getElementById('portalMain').style.display = 'none';
           }
           updatePricePreviews();
+          await restoreActiveJobSnapshot();
         }
       } catch {}
     }
+
+    document.getElementById('loginPass').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btnMemberLogin').click();
+      }
+    });
 
     document.getElementById('btnMemberLogin').addEventListener('click', async () => {
       const username = document.getElementById('loginUser').value.trim();
@@ -1430,10 +1579,7 @@
             alert(vData.error || 'Payment verification failed');
             return;
           }
-          document.getElementById('paymentBox').style.display = 'none';
-          document.getElementById('statusBox').style.display = 'block';
-          document.getElementById('statusTitle').textContent = 'Payment Verified! Printing Now...';
-          document.getElementById('statusDesc').textContent = `Paid ₹${job.amountInr} • Sent to printer`;
+          renderActiveJobStatus(vData.job || { ...activeJobData, id: job.id, paymentStatus: 'paid' });
         },
       });
       rzp.open();
@@ -1486,11 +1632,13 @@
 
         activeJobId = data.job.id;
         activeJobData = data.job;
+        saveActiveJobSnapshot(data.job);
         if (data.paymentRequired) {
           const payBox = document.getElementById('paymentBox');
           payBox.style.display = 'block';
           document.getElementById('payAmountText').textContent = `Total: ₹${data.job.amountInr}`;
           document.getElementById('statusBox').style.display = 'none';
+          syncInvoiceButtonVisibility();
 
           if (data.paymentMode === 'upi' && data.upi) {
             document.getElementById('upiArea').style.display = 'block';
@@ -1530,14 +1678,13 @@
               loggedInAccount.creditsInr = d.remainingCredits;
               document.getElementById('memberCreditsText').textContent = `Credits: ₹${d.remainingCredits}`;
               payBox.style.display = 'none';
+              renderActiveJobStatus(d.job || { ...activeJobData, paymentStatus: 'paid' });
             };
           } else {
             credBtn.style.display = 'none';
           }
         } else {
-          document.getElementById('statusBox').style.display = 'block';
-          document.getElementById('statusTitle').textContent = 'Sent to Print Counter!';
-          document.getElementById('statusDesc').textContent = `Job ID: ${activeJobId} • Verified & Queued`;
+          renderActiveJobStatus(data.job);
         }
       } catch (err) {
         alert(err.message);
@@ -1640,13 +1787,15 @@
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const file = fileInput.files?.[0];
-      if (!file) return;
+      if (!file && !cropState.img) {
+        return alert('Please select a PDF or photo first.');
+      }
 
       let uploadBlob = file;
-      let uploadName = file.name;
-      if (cropState.img && file.type.startsWith('image/')) {
+      let uploadName = file?.name || `document-${Date.now()}.jpg`;
+      if (cropState.img && (!file || file.type.startsWith('image/'))) {
         uploadBlob = await exportCroppedBlob();
-        uploadName = file.name.replace(/\.[^.]+$/, '') + '-cropped.jpg';
+        uploadName = (file ? file.name.replace(/\.[^.]+$/, '') : `enhanced-${Date.now()}`) + '-cropped.jpg';
       }
 
       await submitJobBlob(
@@ -1668,8 +1817,13 @@
       );
       fileInput.value = '';
       cropState.img = null;
+      isPdfSelected = false;
+      selectedPdfTotalPages = 1;
       document.getElementById('cropBox').style.display = 'none';
-      fileLabel.textContent = 'Tap to select another file';
+      document.getElementById('pdfPageBox').style.display = 'none';
+      document.getElementById('pdfPageList').innerHTML = '';
+      fileLabel.textContent = 'Tap or drop PDF, JPG, or PNG';
+      updatePricePreviews();
     });
 
     // Tab 2: Mobile ID Card A4 Maker (Step-by-step Front/Back Crop + Live B&W/Color Preview)
@@ -2079,9 +2233,17 @@
       const pdfDoc = await PDFDocument.create();
       const quality = parseInt(document.getElementById('mPdfQuality').value, 10) / 100;
 
+      const paperDimMap = {
+        A4: [595.28, 841.89],
+        Letter: [612, 792],
+        Legal: [612, 1008],
+        A5: [419.53, 595.28],
+      };
+      const selPaper = document.getElementById('mPdfPaper')?.value || 'A4';
+      const [baseW, baseH] = paperDimMap[selPaper] || paperDimMap.A4;
       const mPdfIsLand = document.getElementById('mPdfOrient')?.value === 'landscape';
-      const mPgW = mPdfIsLand ? 841.89 : 595.28;
-      const mPgH = mPdfIsLand ? 595.28 : 841.89;
+      const mPgW = mPdfIsLand ? baseH : baseW;
+      const mPgH = mPdfIsLand ? baseW : baseH;
       for (const file of files) {
         const img = await loadImg(file);
         const c = document.createElement('canvas');
@@ -2112,7 +2274,7 @@
           paperSize: document.getElementById('mPdfPaper').value,
           orientation: mPdfIsLand ? 'landscape' : 'portrait',
           pageMarginMm: document.getElementById('mPdfMarginMm')?.value || '0',
-          toolType: 'document',
+          toolType: 'imgpdf',
         },
         document.getElementById('btnSendMobilePdf'),
         'Create PDF & Send to Print'
@@ -2121,7 +2283,7 @@
 
     // Invoice Modal & Post-Print Notification
     function showInvoiceModal(job) {
-      document.getElementById('invShopName').textContent = shopCfg.shopName || 'StudyKart';
+      document.getElementById('invShopName').textContent = resolveShopDisplayName(shopCfg.shopName);
       document.getElementById('invDate').textContent = new Date().toLocaleString();
       document.getElementById('invDocName').textContent = job.originalName || 'Document';
       document.getElementById('invDetails').textContent = `${job.pageCount || 1}p × ${job.copies || 1} • ${job.colorMode === 'color' ? 'Color' : 'B&W'} • ${job.paperSize}`;
@@ -2132,6 +2294,7 @@
     }
 
     document.getElementById('btnOpenInvoice').addEventListener('click', () => {
+      if (activeMobileFeatures.invoice_download === false) return;
       if (activeJobData) showInvoiceModal(activeJobData);
     });
     document.getElementById('btnCloseInvoice').addEventListener('click', () => {
@@ -2145,7 +2308,7 @@
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
       ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, c.width, 110);
       ctx.fillStyle = '#fff'; ctx.font = '800 32px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(shopCfg.shopName || 'StudyKart', 320, 56);
+      ctx.fillText(resolveShopDisplayName(shopCfg.shopName), 320, 56);
       ctx.font = '600 16px system-ui, sans-serif'; ctx.fillStyle = '#93c5fd';
       ctx.fillText('OFFICIAL PRINT INVOICE', 320, 88);
 
@@ -2169,30 +2332,17 @@
 
     // SSE Live Status (scoped to this shop QR token)
     const sse = new EventSource('/api/events?portalToken=' + encodeURIComponent(token));
+    let sseHasOpened = false;
+    sse.addEventListener('open', () => {
+      if (sseHasOpened) {
+        refreshPortalFeatureFlags();
+      }
+      sseHasOpened = true;
+    });
     sse.addEventListener('job_updated', (e) => {
       const job = JSON.parse(e.data);
       if (job.id !== activeJobId) return;
-      activeJobData = job;
-      if (job.paymentStatus === 'paid') {
-        document.getElementById('paymentBox').style.display = 'none';
-      }
-      document.getElementById('statusBox').style.display = 'block';
-      const title = document.getElementById('statusTitle');
-      const desc = document.getElementById('statusDesc');
-      if (job.status === 'printing') {
-        title.textContent = 'Printing Now...';
-        desc.textContent = 'Your document is currently printing at the counter.';
-      } else if (job.status === 'printed') {
-        title.textContent = 'Printed & Auto-Deleted!';
-        desc.textContent = 'Your file has been printed and purged from the shop computer.';
-        document.getElementById('btnOpenInvoice').style.display = 'none';
-      } else if (job.status === 'error') {
-        title.textContent = 'Print Error at Counter';
-        desc.textContent = job.errorMessage || 'Please check with the shopkeeper.';
-      } else if (job.status === 'rejected') {
-        title.textContent = 'Job Rejected & Purged';
-        desc.textContent = 'Please check with the shopkeeper.';
-      }
+      renderActiveJobStatus(job);
     });
 
     sse.addEventListener('mobile_features_updated', (e) => {

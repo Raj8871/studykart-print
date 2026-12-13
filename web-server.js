@@ -74,10 +74,19 @@ async function startWebServer(options = {}) {
   const started = await printServer.start();
   console.log(`[StudyKart Web] Listening on http://0.0.0.0:${started.port}`);
 
+  let initialCloudSyncLogged = false;
   async function syncFromCloud() {
     try {
-      const pullRes = await accessStore.pullAccountsFromSupabase();
-      if (pullRes?.ok) {
+      const pullRes = printServer.syncAccountsNow
+        ? await printServer.syncAccountsNow()
+        : await accessStore.pullAccountsFromSupabase();
+      if (
+        pullRes?.ok &&
+        (!initialCloudSyncLogged ||
+          (pullRes.changedAccounts && pullRes.changedAccounts.length > 0) ||
+          (pullRes.deletedAccounts && pullRes.deletedAccounts.length > 0))
+      ) {
+        initialCloudSyncLogged = true;
         console.log(`[StudyKart Web] Synced ${pullRes.count} account(s) from Supabase.`);
       }
       if (accessStore.pullGlobalConfig) {
@@ -96,7 +105,7 @@ async function startWebServer(options = {}) {
 
   await syncFromCloud();
 
-  const syncInterval = setInterval(syncFromCloud, 60 * 1000);
+  const syncInterval = setInterval(syncFromCloud, 10 * 1000);
   syncInterval.unref();
 
   const shutdown = async (signal) => {

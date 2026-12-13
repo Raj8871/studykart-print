@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StudyKart — Counter &amp; Print Tools</title>
+  <title>StudyKart Print QR — Counter &amp; Print Tools</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="alternate icon" type="image/png" href="/assets/logo.png" />
   <link rel="stylesheet" href="/assets/styles.css" />
   <script src="/assets/pdf-lib.min.js"></script>
 </head>
@@ -13,15 +15,10 @@
     <div class="modal-card" style="max-width:420px;">
       <div style="text-align:center; margin-bottom:16px;">
         <div style="display:inline-flex; align-items:center; justify-content:center; margin-bottom:10px;">
-          <svg width="44" height="44" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect width="40" height="40" rx="10" fill="#0F172A"/>
-            <rect x="2" y="2" width="36" height="36" rx="9" stroke="#0284C7" stroke-width="1.6"/>
-            <path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/>
-            <circle cx="29" cy="11" r="3.5" fill="#0284C7"/>
-          </svg>
+          <img src="/assets/logo.svg" alt="StudyKart Print QR" width="56" height="56" style="width:56px; height:56px; border-radius:14px; display:block;" />
         </div>
-        <div id="deskLoginLoaderLabel" style="font-size:12px; font-weight:700; color:#0284C7; letter-spacing:0.06em; text-transform:uppercase; margin-bottom:4px;">StudyKart</div>
-        <h2 class="card-title" style="font-size:20px; margin:0;">Sign In to StudyKart</h2>
+        <div id="deskLoginLoaderLabel" style="font-size:12px; font-weight:700; color:#0284C7; letter-spacing:0.06em; text-transform:uppercase; margin-bottom:4px;">StudyKart Print QR</div>
+        <h2 class="card-title" style="font-size:20px; margin:0;">Sign In to StudyKart Print QR</h2>
         <p class="card-sub" style="margin:4px 0 0;">Enter your Login ID and Password issued by Head Admin.</p>
       </div>
       <div class="field">
@@ -40,15 +37,11 @@
   <header class="topbar">
     <div class="brand-identity" id="brandHomeTrigger" style="cursor:pointer;" title="Go to Home Workspace">
       <div class="brand-logo-box" id="topbarLogoSlot">
-        <svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="40" height="40" rx="9" fill="#0F172A"/>
-          <path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/>
-          <circle cx="29" cy="11" r="3.5" fill="#0284C7"/>
-        </svg>
+        <img src="/assets/logo.svg" alt="StudyKart Print QR" width="38" height="38" style="width:100%; height:100%; object-fit:contain; display:block;" />
       </div>
       <div class="brand-titles">
-        <span class="brand-shop-title" id="topbarShopTitle">StudyKart</span>
-        <span class="brand-sub-label" id="topbarBrandSub">StudyKart</span>
+        <span class="brand-shop-title" id="topbarShopTitle">StudyKart Print QR</span>
+        <span class="brand-sub-label" id="topbarBrandSub">StudyKart Print QR</span>
       </div>
     </div>
     <nav class="nav-tabs">
@@ -63,7 +56,7 @@
         <span class="dot"></span>
         <span id="printerModePill">Online</span>
       </div>
-      <button class="btn" id="btnOpenProfile" title="Profile, Settings, User Management &amp; Version Updates" style="display:inline-flex; align-items:center; gap:8px; background:#0284C7; color:#fff; border-color:#0284C7; border-radius:999px; height:36px; padding:0 14px;">
+      <button class="btn btn-profile-pill" id="btnOpenProfile" title="Profile, Settings, User Management &amp; Version Updates">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         <span id="profileBadgeText">Profile</span>
       </button>
@@ -108,11 +101,13 @@
             <img id="qrImage" alt="Counter QR Code" />
           </div>
           <div class="url-box" id="uploadUrlText">Loading phone upload URL...</div>
-          <div class="btn-row">
-            <button class="btn btn-primary" id="btnDownloadQrPoster" style="width:100%; margin-bottom:4px;">Download Branded QR Standee</button>
-            <button class="btn btn-dark-ghost" id="btnRotateQr">Reset QR Code</button>
-            <button class="btn btn-dark-ghost" id="btnCopyUrl">Copy URL</button>
-            <a class="btn btn-dark-ghost" id="btnOpenMobile" target="_blank" style="text-decoration:none;">Test Portal</a>
+          <div class="qr-actions-stack">
+            <button class="btn btn-primary" id="btnDownloadQrPoster" style="width:100%;">Download Branded QR Standee</button>
+            <div class="qr-secondary-row">
+              <button class="btn btn-dark-ghost" id="btnRotateQr">Reset QR</button>
+              <button class="btn btn-dark-ghost" id="btnCopyUrl">Copy URL</button>
+              <a class="btn btn-dark-ghost" id="btnOpenMobile" target="_blank" style="text-decoration:none;">Test Portal</a>
+            </div>
           </div>
         </div>
 
@@ -375,11 +370,11 @@
         <div style="display:flex; align-items:center; gap:14px;">
           <button type="button" class="btn" id="btnCloseProfile">&larr; Back to Counter</button>
           <div class="logo-preview-thumb" id="profHeaderLogoSlot">
-            <svg width="28" height="28" viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="9" fill="#0F172A"/><path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/><circle cx="29" cy="11" r="3.5" fill="#0284C7"/></svg>
+            <img src="/assets/logo.svg" alt="StudyKart Print QR" width="38" height="38" style="width:100%; height:100%; object-fit:contain; display:block;" />
           </div>
           <div>
-            <h2 class="card-title" id="profModalTitle" style="font-size:20px; margin:0;">StudyKart</h2>
-            <p class="card-sub" id="profModalSub" style="margin:0;">StudyKart</p>
+            <h2 class="card-title" id="profModalTitle" style="font-size:20px; margin:0;">StudyKart Print QR</h2>
+            <p class="card-sub" id="profModalSub" style="margin:0;">StudyKart Print QR</p>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
@@ -415,9 +410,9 @@
               </button>
               <div class="prof-row-panel" id="profTabPricing">
             <details class="sk-accordion" open>
-              <summary>1. Shop Identity &amp; Branding</summary>
+              <summary>Shop Identity &amp; Branding</summary>
               <div class="sk-accordion-body">
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-grid-2">
                   <div class="field">
                     <label for="profShopName">Shop Name (Bold Display Title)</label>
                     <input type="text" id="profShopName" placeholder="e.g. Campus Print Hub" />
@@ -427,21 +422,21 @@
                     <input type="text" id="profQrTagline" placeholder="Scan &amp; Print Instantly" />
                   </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:10px;">
+                <div class="logo-upload-row">
                   <div class="logo-preview-thumb" id="profLogoPreview"></div>
-                  <div style="flex:1;">
+                  <div style="flex:1; min-width:180px;">
                     <label for="profShopLogoInput" style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Shop Logo (Optional, auto-compressed &lt;50KB)</label>
                     <input type="file" id="profShopLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
                   </div>
-                  <button type="button" class="btn btn-sm" id="btnClearOwnLogo">Use Default StudyKart</button>
+                  <button type="button" class="btn btn-sm" id="btnClearOwnLogo">Use Default StudyKart Print QR</button>
                 </div>
               </div>
             </details>
 
             <details class="sk-accordion">
-              <summary>2. Print Pricing (&#8377; Rates)</summary>
+              <summary>Print Pricing (&#8377; Rates)</summary>
               <div class="sk-accordion-body">
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                <div class="form-grid-3">
                   <div class="field">
                     <label for="profRateBw">B&amp;W / Page (&#8377;)</label>
                     <input type="number" id="profRateBw" min="0" step="0.5" value="2" />
@@ -455,7 +450,7 @@
                     <input type="number" id="profRateSpecial" min="0" step="1" value="20" />
                   </div>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                <div class="form-grid-3">
                   <div class="field" style="margin-bottom:0;">
                     <label for="profRatePass6">Passport 6 Photos (&#8377;)</label>
                     <input type="number" id="profRatePass6" min="0" step="1" value="30" />
@@ -473,7 +468,7 @@
             </details>
 
             <details class="sk-accordion">
-              <summary>3. Customer Payments (Razorpay / UPI)</summary>
+              <summary>Customer Payments (Razorpay / UPI)</summary>
               <div class="sk-accordion-body">
                 <div class="field">
                   <label for="profPaymentMode">Customer Payment Gate</label>
@@ -491,6 +486,7 @@
                   <div class="field" style="margin-bottom:0;">
                     <label for="profRzpKeySecret">Razorpay Key Secret (Stored Locally Only)</label>
                     <input type="password" id="profRzpKeySecret" placeholder="Paste Razorpay Key Secret" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px;" />
+                    <div id="profRzpSecretStatus" style="font-size:11px; margin-top:5px; color:#64748b;"></div>
                   </div>
                 </div>
                 <div id="upiFields" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:0; display:none;">
@@ -544,15 +540,19 @@
                     <span>Multi-Page Notes Saver (N-up)</span>
                     <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
                   </div>
-                  <div class="feature-toggle-item" style="margin-bottom:0;">
+                  <div class="feature-toggle-item">
                     <span>Allow Custom Passport Photo Count</span>
                     <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="custom_passport_count" /><span class="slider-44"></span></label>
+                  </div>
+                  <div class="feature-toggle-item" style="margin-bottom:0;">
+                    <span>View &amp; Download Invoice button</span>
+                    <label class="switch-44"><input type="checkbox" class="prof-feature-toggle" data-feature-key="invoice_download" checked /><span class="slider-44"></span></label>
                   </div>
                 </div>
                 <div>
                   <div style="font-size:11px; font-weight:700; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase;">Live Mobile Preview</div>
                   <div class="mobile-preview-frame">
-                    <div class="mobile-preview-top" id="profPreviewShopName">StudyKart</div>
+                    <div class="mobile-preview-top" id="profPreviewShopName">StudyKart Print QR</div>
                     <div class="mobile-preview-body" id="profMobilePreviewList"></div>
                   </div>
                 </div>
@@ -581,7 +581,7 @@
                 <button type="button" class="btn btn-sm btn-primary" id="btnSaveThemeNow">Save Theme Permanently</button>
               </div>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:12px;">
+            <div class="form-grid-3" style="margin-bottom:12px;">
               <div class="field" style="margin:0;">
                 <label for="themeCanvasBg">Background Color</label>
                 <input type="color" id="themeCanvasBg" value="#F8FAFC" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
@@ -595,7 +595,7 @@
                 <input type="color" id="themeHeaderBg" value="#0F172A" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
               </div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
+            <div class="form-grid-3" style="margin-bottom:12px;">
               <div class="field" style="margin:0;">
                 <label for="themeHeaderHeight">Header Height (<span id="themeHeaderHeightVal">62px</span>)</label>
                 <input type="range" id="themeHeaderHeight" min="52" max="88" value="62" style="width:100%;" />
@@ -609,7 +609,7 @@
                 <input type="range" id="themeCardRadius" min="4" max="20" value="12" style="width:100%;" />
               </div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+            <div class="form-grid-2" style="margin-bottom:12px;">
               <div class="field" style="margin:0;">
                 <label for="themeFontFamily">Font Family</label>
                 <select id="themeFontFamily">
@@ -620,12 +620,12 @@
               </div>
               <div class="field" style="margin:0;">
                 <label for="themeLoaderLabel">Front Loader Title</label>
-                <input type="text" id="themeLoaderLabel" value="Loading StudyKart..." />
+                <input type="text" id="themeLoaderLabel" value="StudyKart Print QR" />
               </div>
             </div>
             <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px;">
               <div style="font-size:12px; font-weight:700; margin-bottom:6px;">Header Status Pill Visibility</div>
-              <div style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">StudyKart brand logo and subtitle remain permanently visible across all workspaces.</div>
+              <div style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">StudyKart Print QR brand logo and subtitle remain permanently visible across all workspaces.</div>
               <div class="feature-toggle-item" style="margin-bottom:0;">
                 <span>Show Printer Online Status Pill</span>
                 <label class="switch-44"><input type="checkbox" id="themeShowPrinterPill" checked /><span class="slider-44"></span></label>
@@ -715,7 +715,7 @@
 
             <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px;">
               <div style="font-size:13px; font-weight:700; margin-bottom:10px;">Create New Shop / User Account</div>
-              <div style="display:grid; grid-template-columns:1fr 1fr 140px; gap:8px;">
+              <div class="form-grid-user-top">
                 <div class="field"><label>User ID / Email *</label><input type="text" id="newAccUser" placeholder="Username / Email" /></div>
                 <div class="field"><label>Password / PIN *</label><input type="password" id="newAccPass" placeholder="Password / PIN" /></div>
                 <div class="field">
@@ -726,20 +726,20 @@
                   </select>
                 </div>
               </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+              <div class="form-grid-2" style="margin-bottom:10px;">
                 <div class="field" style="margin:0;">
                   <label for="newAccShop">Shop Name *</label>
                   <input type="text" id="newAccShop" placeholder="Required: e.g. Campus Print Hub" required />
                 </div>
                 <div class="field" style="margin:0;">
                   <label for="newAccLogoInput">Upload Shop Logo (Optional, &lt;50KB)</label>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input type="file" id="newAccLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <input type="file" id="newAccLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px; flex:1; min-width:150px;" />
                     <div class="logo-preview-thumb" id="newAccLogoPreview" style="width:36px; height:36px;"></div>
                   </div>
                 </div>
               </div>
-              <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; align-items:end;">
+              <div class="form-grid-user-rates">
                 <div class="field" style="margin:0;"><label>Validity (Days)</label><input type="number" id="newAccDays" value="30" min="1" /></div>
                 <div class="field" style="margin:0;"><label>Plan Fee (&#8377;)</label><input type="number" id="newAccPlanFee" value="500" min="0" /></div>
                 <div class="field" style="margin:0;"><label>Paid (&#8377;)</label><input type="number" id="newAccPaidAmount" value="500" min="0" /></div>
@@ -756,12 +756,12 @@
                 <p style="margin:0 0 10px; font-size:12px; color:var(--text-muted);">
                   Shown automatically when any shop's validity expires. Enable Razorpay for instant self-renewal (+Days) or show your contact details for manual renewal.
                 </p>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+                <div class="form-grid-3" style="margin-bottom:8px;">
                   <div class="field" style="margin:0;"><label>Monthly Renewal Fee (&#8377;)</label><input type="number" id="subAdminFee" value="499" min="0" /></div>
                   <div class="field" style="margin:0;"><label>Extend Days / Renewal</label><input type="number" id="subAdminDays" value="30" min="1" /></div>
                   <div class="field" style="margin:0;"><label>Head Admin Phone</label><input type="text" id="subAdminPhone" value="7835894055" placeholder="7835894055" /></div>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
+                <div class="form-grid-3" style="margin-bottom:8px;">
                   <div class="field" style="margin:0;"><label>WhatsApp Number</label><input type="text" id="subAdminWhatsapp" value="7835894055" placeholder="7835894055" /></div>
                   <div class="field" style="margin:0;"><label>Support Email</label><input type="email" id="subAdminEmail" value="rajan88711@gmail.com" placeholder="rajan88711@gmail.com" /></div>
                   <div class="field" style="margin:0;"><label>Manual Renewal UPI ID</label><input type="text" id="subAdminUpi" placeholder="yourupi@okaxis" /></div>
@@ -774,7 +774,7 @@
                   <span>Enable Razorpay Auto-Renewal on Expired Accounts</span>
                   <label class="switch-44"><input type="checkbox" id="subRzpEnabled" /><span class="slider-44"></span></label>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr auto; gap:8px; align-items:end;">
+                <div class="form-grid-sub-rzp">
                   <div class="field" style="margin:0;"><label>Subscription Razorpay Key ID</label><input type="text" id="subRzpKeyId" placeholder="rzp_live_... or rzp_test_..." /></div>
                   <div class="field" style="margin:0;"><label>Subscription Razorpay Key Secret</label><input type="password" id="subRzpKeySecret" placeholder="Enter secret key" /></div>
                   <button type="button" class="btn btn-primary" id="btnSaveSubAdminSettings">Save Subscription Settings</button>
@@ -847,9 +847,9 @@
 
                 <div id="verAdminPublishBox" style="display:none; border-top:1px solid var(--border); padding-top:12px; margin-top:8px;">
                   <div style="font-size:13px; font-weight:700; margin-bottom:8px;">Publish New App Update (Head Admin)</div>
-                  <div style="display:grid; grid-template-columns:130px 1fr; gap:8px; margin-bottom:8px;">
+                  <div class="form-grid-ver">
                     <div class="field" style="margin:0;"><label>New Version</label><input type="text" id="verPushVersionInput" placeholder="1.0.1" /></div>
-                    <div class="field" style="margin:0;"><label>Installer URL (Optional HTTPS .exe)</label><input type="url" id="verPushUrlInput" placeholder="https://.../StudyKart-Setup.exe" /></div>
+                    <div class="field" style="margin:0;"><label>Installer URL (Optional HTTPS .exe)</label><input type="url" id="verPushUrlInput" placeholder="https://.../StudyKart-Print-QR-Setup.exe" /></div>
                   </div>
                   <div class="field" style="margin-bottom:8px;">
                     <label>Release Notes / Changelog</label>
@@ -882,7 +882,7 @@
                 <div style="font-size:13px; font-weight:700;">Supabase Cloud Sync (PostgreSQL + RLS &bull; Metadata Only)</div>
                 <span class="status-chip-env" id="supaEnvStatusChip">Checking local env...</span>
               </div>
-              <div id="supaManualFields" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div id="supaManualFields" class="form-grid-2">
                 <div class="field" style="margin:0;">
                   <label for="profSupaUrl">Supabase Project URL (Optional Override)</label>
                   <input type="text" id="profSupaUrl" placeholder="Auto-configured from .env if set" />
@@ -927,7 +927,7 @@
           <div class="logo-preview-thumb" id="userDetailHeaderLogo"></div>
           <div>
             <h2 class="card-title" id="userDetailShopTitle" style="font-size:20px; margin:0;">Shop User</h2>
-            <p class="card-sub" style="margin:0;">StudyKart &bull; <span id="userDetailSubtitle" class="mono"></span></p>
+            <p class="card-sub" style="margin:0;">StudyKart Print QR &bull; <span id="userDetailSubtitle" class="mono"></span></p>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
@@ -955,7 +955,7 @@
 
         <div class="card">
           <h3 class="card-title" style="margin:0 0 14px;">Inline Account &amp; Pricing Settings</h3>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div class="form-grid-2">
             <div class="field">
               <label for="editAccUser">Login / User ID</label>
               <input type="text" id="editAccUser" />
@@ -966,31 +966,31 @@
             </div>
           </div>
 
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div class="form-grid-2">
             <div class="field">
               <label for="editAccShopName">Shop Name *</label>
               <input type="text" id="editAccShopName" required />
             </div>
             <div class="field">
               <label for="editAccValidDate">Account Validity Expiry Date</label>
-              <div style="display:flex; gap:6px;">
-                <input type="date" id="editAccValidDate" style="flex:1;" />
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <input type="date" id="editAccValidDate" style="flex:1; min-width:130px;" />
                 <button type="button" class="btn btn-sm" id="btnUserExtend30">+30d</button>
                 <button type="button" class="btn btn-sm" id="btnUserExtend90">+90d</button>
               </div>
             </div>
           </div>
 
-          <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; margin-bottom:14px;">
+          <div class="logo-upload-row" style="margin-bottom:14px;">
             <div class="logo-preview-thumb" id="editAccLogoPreview"></div>
-            <div style="flex:1;">
+            <div style="flex:1; min-width:180px;">
               <label for="editAccLogoInput" style="font-size:12px; font-weight:600; display:block; margin-bottom:4px;">Edit Shop Logo (Optional, &lt;50KB)</label>
               <input type="file" id="editAccLogoInput" accept="image/png,image/jpeg,image/webp" style="font-size:12px;" />
             </div>
             <button type="button" class="btn btn-sm" id="btnUserClearLogo">Remove Logo</button>
           </div>
 
-          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
+          <div class="form-grid-3">
             <div class="field">
               <label for="editAccRateBw">B&amp;W / Page (&#8377;)</label>
               <input type="number" id="editAccRateBw" min="0" step="0.5" />
@@ -1048,9 +1048,13 @@
                   <span>Multi-Page Notes Saver (N-up)</span>
                   <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="multi_page_nup" checked /><span class="slider-44"></span></label>
                 </div>
-                <div class="feature-toggle-item" style="margin-bottom:0;">
+                <div class="feature-toggle-item">
                   <span>Allow Custom Passport Photo Count</span>
                   <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="custom_passport_count" /><span class="slider-44"></span></label>
+                </div>
+                <div class="feature-toggle-item" style="margin-bottom:0;">
+                  <span>View &amp; Download Invoice button</span>
+                  <label class="switch-44"><input type="checkbox" class="admin-feature-toggle" data-feature-key="invoice_download" checked /><span class="slider-44"></span></label>
                 </div>
               </div>
               <div>
@@ -1378,6 +1382,20 @@
     </section>
   </main>
 
+  <!-- UNDISMISSABLE ACCOUNT SUSPENDED / BLOCKED LOCK MODAL -->
+  <div id="accountSuspendedLockModal" class="modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="suspendedLockTitle" aria-describedby="suspendedLockMessage" style="background:rgba(15,23,42,0.96); z-index:9999;">
+    <div class="modal-card" style="max-width:460px; border:2px solid #DC2626; text-align:center; padding:28px 24px;">
+      <div style="width:52px; height:52px; border-radius:14px; background:#FEE2E2; color:#DC2626; display:inline-flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; margin-bottom:14px;">!</div>
+      <h2 id="suspendedLockTitle" class="card-title" style="margin:0 0 8px; color:#B91C1C; font-size:20px;">Account Suspended</h2>
+      <p id="suspendedLockMessage" style="margin:0 0 10px; font-size:15px; font-weight:600; color:#0F172A;">Your account has been suspended. Please contact admin.</p>
+      <p id="suspendedLockSub" style="margin:0 0 18px; font-size:12px; color:#64748B;">Workspace access is locked. If Head Admin reactivates your account, this screen will unlock automatically.</p>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="btnSuspendedRecheck">Recheck Status</button>
+        <button type="button" class="btn" id="btnSuspendedSwitchAccount">Sign Out / Switch Account</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PREMIUM SUBSCRIPTION EXPIRED GATE MODAL -->
   <div id="premiumExpiredModal" class="modal-backdrop" style="background:rgba(15,23,42,0.92); z-index:300;">
     <div class="modal-card" style="max-width:520px; border:2px solid #F59E0B;">
@@ -1458,6 +1476,20 @@
     </div>
   </div>
 
+  <!-- DELETE USER CONFIRMATION MODAL (Avoids native Win32 confirm() focus issues) -->
+  <div id="deleteUserConfirmModal" class="modal-backdrop" style="z-index:255;">
+    <div class="modal-card" style="max-width:460px;">
+      <h2 class="card-title" style="color:#dc2626; margin:0 0 10px;">Delete Shop User Account?</h2>
+      <p id="deleteUserConfirmText" style="font-size:14px; line-height:1.55; color:#0F172A; background:#fef2f2; border:1px solid #fecaca; padding:12px 14px; border-radius:10px; margin:0 0 16px;">
+        Are you sure you want to permanently delete this shop account? Its QR code and credentials will stop working immediately.
+      </p>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button type="button" class="btn" id="btnCancelDeleteUser">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmDeleteUser">Delete Permanently</button>
+      </div>
+    </div>
+  </div>
+
   <!-- DESKTOP ID CARD CROPPER MODAL -->
   <div id="idCropModal" class="modal-backdrop">
     <div class="modal-card" style="max-width:520px;">
@@ -1489,7 +1521,7 @@
   <!-- SETUP WIZARD MODAL -->
   <div id="setupModal" class="modal-backdrop">
     <div class="modal-card">
-      <h2 class="card-title" style="font-size:18px;">StudyKart — Printer Setup</h2>
+      <h2 class="card-title" style="font-size:18px;">StudyKart Print QR — Printer Setup</h2>
       <p class="card-sub">Choose how your printer is connected to this computer before starting.</p>
 
       <div class="mode-grid">

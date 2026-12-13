@@ -8,7 +8,7 @@ const DEFAULT_CONFIG = {
   autoDelete: true,
   bwPrinter: '',
   colorPrinter: '',
-  shopName: 'StudyKart',
+  shopName: 'StudyKart Print QR',
   qrTagline: 'Scan & Print Instantly • Fast, Private & Auto-Deleted',
   paymentMode: 'off', // 'off' | 'razorpay' | 'upi'
   razorpayKeyId: '',
@@ -49,7 +49,7 @@ const DEFAULT_CONFIG = {
     showHeaderLogo: true,
     showHeaderSubtitle: true,
     showPrinterPill: true,
-    loaderLabel: 'Loading StudyKart...',
+    loaderLabel: 'Loading StudyKart Print QR...',
   },
   supabaseUrl: '',
   supabaseServiceKey: '',

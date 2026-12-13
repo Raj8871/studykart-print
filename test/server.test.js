@@ -70,7 +70,7 @@ async function runTests() {
     assert.strictEqual(sessionData.token, token);
     assert.ok(sessionData.qrDataUrl.startsWith('data:image/png;base64,'));
 
-    for (const asset of ['/assets/pdf-lib.min.js', '/assets/pdfjs/pdf.min.mjs', '/assets/pdfjs/pdf.worker.min.mjs']) {
+    for (const asset of ['/assets/pdf-lib.min.js', '/assets/pdfjs/pdf.min.mjs', '/assets/pdfjs/pdf.worker.min.mjs', '/assets/logo.svg', '/assets/logo.png', '/favicon.ico']) {
       const r = await fetch(`${baseUrl}${asset}`);
       assert.strictEqual(r.status, 200, `Expected 200 for ${asset}`);
     }
@@ -345,9 +345,13 @@ async function runTests() {
     assert.strictEqual(homeRes.headers.get('x-powered-by'), null);
     const homeHtml = await homeRes.text();
     assert.ok(homeHtml.includes('Sign In to StudyKart'));
+    assert.ok(homeHtml.includes('StudyKart Print QR — Counter &amp; Print Tools'));
+    assert.ok(homeHtml.includes('/assets/logo.svg'));
     assert.ok(!homeHtml.includes('rabbit182005@gmail.com'));
     assert.ok(!/[\u0900-\u097F]/.test(homeHtml), 'Zero Hindi/Devanagari characters allowed in desktop HTML');
     const mobUiHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'upload.html'), 'utf8');
+    assert.ok(mobUiHtml.includes('StudyKart Print QR — Customer Upload'));
+    assert.ok(mobUiHtml.includes('/assets/logo.svg'));
     assert.ok(!/[\u0900-\u097F]/.test(mobUiHtml), 'Zero Hindi/Devanagari characters allowed in mobile HTML');
     assert.ok(
       homeHtml.includes(
@@ -369,7 +373,7 @@ async function runTests() {
         password: 'pin1234',
         role: 'standard_user',
         shopName: 'Rajan Print Hub',
-        brandName: 'StudyKart',
+        brandName: 'StudyKart Print QR',
         shopLogo: validMiniLogo,
         rateBw: 3,
         rateColor: 12,
@@ -380,7 +384,7 @@ async function runTests() {
     assert.strictEqual(accRes.status, 201);
     const { account } = await accRes.json();
     assert.strictEqual(account.shopName, 'Rajan Print Hub');
-    assert.strictEqual(account.brandName, 'StudyKart');
+    assert.strictEqual(account.brandName, 'StudyKart Print QR');
     assert.strictEqual(account.shopLogo, validMiniLogo);
     assert.ok(account.shopQrToken && account.shopQrToken.startsWith('sk_'));
 
@@ -406,7 +410,7 @@ async function runTests() {
     assert.strictEqual(userSess1.token, account.shopQrToken);
     assert.strictEqual(userSess2.token, account.shopQrToken);
     assert.strictEqual(userSess1.shop.shopName, 'Rajan Print Hub');
-    assert.strictEqual(userSess1.shop.brandName, 'StudyKart');
+    assert.strictEqual(userSess1.shop.brandName, 'StudyKart Print QR');
 
     // Resetting Shop QR Code invalidates the old permanent QR token immediately
     const resetQrRes = await fetch(`${baseUrl}/api/session/reset-qr`, {
@@ -905,7 +909,7 @@ async function runTests() {
 
     // Per-Account Complete Isolation + Duplex Toggle Persistence (No cross-ID leak, No ON/OFF snap-back)
     assert.ok(appJsSrc.includes("getElementById('defaultDuplexToggle').addEventListener('change'"), 'defaultDuplexToggle must save immediately on change');
-    assert.ok(appJsSrc.includes('if (!state.authToken && window.electronAPI?.getConfig)'), '6s loadPrinters poll must NOT overwrite authenticated user config');
+    assert.ok(appJsSrc.includes('if (!state.authToken && window.electronAPI?.getConfig'), '6s loadPrinters poll must NOT overwrite authenticated user config');
     const shopAHdrs = { Authorization: `Bearer ${subVerifyData.token}`, 'Content-Type': 'application/json' };
     const shopACfgSave = await fetch(`${baseUrl}/api/config`, {
       method: 'POST',
@@ -1033,7 +1037,7 @@ async function runTests() {
     // Cross-Laptop Two-Way Supabase Sync (PGRST204 Schema Fallback + Laptop B Pull on Login) + Packaging Checks
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'build', 'icon.ico')), 'StudyKart Windows icon.ico must exist');
     const pkgJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-    assert.ok(pkgJson.author && pkgJson.build?.win?.publisherName === 'StudyKart', 'Windows PE metadata must define publisher and author');
+    assert.ok(pkgJson.author && pkgJson.build?.win?.publisherName === 'StudyKart Print QR', 'Windows PE metadata must define publisher and author');
     assert.ok(Array.isArray(pkgJson.build?.extraResources) && pkgJson.build.extraResources.some((r) => r.from === 'build/runtime-env'), 'Installer must bundle runtime-env resources');
     const nshSrc = fs.readFileSync(path.join(__dirname, '..', 'build', 'installer.nsh'), 'utf8');
     assert.ok(nshSrc.includes('IfNot') && nshSrc.includes('FileExists'), 'installer.nsh must not overwrite existing config.json');
@@ -1178,7 +1182,843 @@ async function runTests() {
       }
     }
 
-    console.log('All Study Card Print tests passed!');
+    // 15. Mobile Invoice Download Toggle & Refresh/Restart/Supabase Persistence Tests
+    {
+      const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-invoice-persist-'));
+      try {
+        // 15a. Fresh store defaults invoice_download to true and persists Profile + Admin toggles across server restarts
+        const store1 = createAccessAndLogStore({ dataDir: persistDir });
+        assert.strictEqual(store1.DEFAULT_MOBILE_FEATURES.invoice_download, true, 'invoice_download must default to true');
+        const srv1 = createPrintServer({
+          uploadDir: persistDir,
+          port: 0,
+          accessStore: store1,
+          getAppConfig: () => ({ setupCompleted: true, jwtSecret: 'persist-test-jwt-secret' }),
+        });
+        const started1 = await srv1.start();
+        const url1 = `http://127.0.0.1:${started1.port}`;
+        let headToken = '';
+        let shopAccId = '';
+        let shopQrToken = '';
+        let shopToken = '';
+
+        try {
+          const headLogin = await (
+            await fetch(`${url1}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+            })
+          ).json();
+          headToken = headLogin.token;
+          assert.strictEqual(headLogin.account.mobileFeatures.invoice_download, true);
+
+          // Listen to SSE mobile_features_updated on Head Admin portal
+          const sseCtrl = new AbortController();
+          const sseEvents = [];
+          const sseRes = await fetch(
+            `${url1}/api/events?portalToken=${encodeURIComponent(headLogin.account.shopQrToken)}`,
+            { signal: sseCtrl.signal }
+          );
+          const sseReader = sseRes.body.getReader();
+          const readSseLoop = (async () => {
+            const dec = new TextDecoder();
+            let buf = '';
+            while (true) {
+              const { value, done } = await sseReader.read().catch(() => ({ done: true }));
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              const chunks = buf.split('\n\n');
+              buf = chunks.pop() || '';
+              for (const c of chunks) {
+                if (c.includes('event: mobile_features_updated')) {
+                  const dataLine = c.split('\n').find((l) => l.startsWith('data: '));
+                  if (dataLine) sseEvents.push(JSON.parse(dataLine.slice(6)));
+                }
+              }
+            }
+          })();
+
+          // Toggle invoice_download OFF via PATCH /api/profile
+          const profOffRes = await fetch(`${url1}/api/profile`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headToken}` },
+            body: JSON.stringify({
+              mobileFeatures: { ...headLogin.account.mobileFeatures, invoice_download: false, smart_doc_enhancer: false },
+            }),
+          });
+          assert.strictEqual(profOffRes.status, 200);
+          const profOffData = await profOffRes.json();
+          assert.strictEqual(profOffData.account.mobileFeatures.invoice_download, false);
+          assert.strictEqual(profOffData.account.mobileFeatures.smart_doc_enhancer, false);
+
+          await new Promise((r) => setTimeout(r, 40));
+          sseCtrl.abort();
+          await readSseLoop.catch(() => {});
+          assert.ok(
+            sseEvents.some((ev) => ev.mobileFeatures?.invoice_download === false),
+            'PATCH /api/profile must broadcast mobile_features_updated with invoice_download: false'
+          );
+
+          // Verify GET /api/profile, GET /api/auth/me, and GET /api/session reflect OFF state with no-store
+          const meRes = await fetch(`${url1}/api/auth/me`, { headers: { Authorization: `Bearer ${headToken}` } });
+          assert.strictEqual(meRes.headers.get('cache-control'), 'no-store');
+          assert.strictEqual((await meRes.json()).account.mobileFeatures.invoice_download, false);
+
+          const headSess = await (
+            await fetch(`${url1}/api/session?token=${encodeURIComponent(headLogin.account.shopQrToken)}`)
+          ).json();
+          assert.strictEqual(headSess.mobileFeatures.invoice_download, false);
+
+          // Create a shop user and toggle invoice_download OFF via Head Admin PATCH /api/admin/accounts/:id
+          const createdShop = await (
+            await fetch(`${url1}/api/admin/accounts`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headToken}` },
+              body: JSON.stringify({
+                username: 'invoice_shop@studykart.com',
+                password: 'shop_pass_123',
+                shopName: 'Invoice Test Shop',
+              }),
+            })
+          ).json();
+          shopAccId = createdShop.account.id;
+          shopQrToken = createdShop.account.shopQrToken;
+
+          const shopLogin = await (
+            await fetch(`${url1}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: 'invoice_shop@studykart.com', password: 'shop_pass_123' }),
+            })
+          ).json();
+          shopToken = shopLogin.token;
+
+          const adminOffRes = await fetch(`${url1}/api/admin/accounts/${encodeURIComponent(shopAccId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headToken}` },
+            body: JSON.stringify({
+              mobileFeatures: { ...createdShop.account.mobileFeatures, invoice_download: false },
+            }),
+          });
+          assert.strictEqual(adminOffRes.status, 200);
+          assert.strictEqual((await adminOffRes.json()).account.mobileFeatures.invoice_download, false);
+        } finally {
+          await srv1.stop();
+        }
+
+        // 15b. Restart fresh store + server from same dataDir -> OFF state MUST persist!
+        const store2 = createAccessAndLogStore({ dataDir: persistDir });
+        const srv2 = createPrintServer({
+          uploadDir: persistDir,
+          port: 0,
+          accessStore: store2,
+          getAppConfig: () => ({ setupCompleted: true, jwtSecret: 'persist-test-jwt-secret' }),
+        });
+        const started2 = await srv2.start();
+        const url2 = `http://127.0.0.1:${started2.port}`;
+        try {
+          const headLogin2 = await (
+            await fetch(`${url2}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+            })
+          ).json();
+          assert.strictEqual(headLogin2.account.mobileFeatures.invoice_download, false, 'Head Admin invoice_download OFF must survive restart');
+          assert.strictEqual(headLogin2.account.mobileFeatures.smart_doc_enhancer, false);
+
+          const shopProf2 = await (
+            await fetch(`${url2}/api/profile`, { headers: { Authorization: `Bearer ${shopToken}` } })
+          ).json();
+          assert.strictEqual(shopProf2.account.mobileFeatures.invoice_download, false, 'Shop invoice_download OFF via Admin must survive restart');
+
+          const shopSes2 = await (
+            await fetch(`${url2}/api/session?token=${encodeURIComponent(shopQrToken)}`)
+          ).json();
+          assert.strictEqual(shopSes2.mobileFeatures.invoice_download, false);
+
+          // Now toggle BOTH back ON -> restart -> verify ON persists!
+          await fetch(`${url2}/api/profile`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headLogin2.token}` },
+            body: JSON.stringify({
+              mobileFeatures: { ...headLogin2.account.mobileFeatures, invoice_download: true },
+            }),
+          });
+          await fetch(`${url2}/api/admin/accounts/${encodeURIComponent(shopAccId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headLogin2.token}` },
+            body: JSON.stringify({
+              mobileFeatures: { ...shopProf2.account.mobileFeatures, invoice_download: true },
+            }),
+          });
+        } finally {
+          await srv2.stop();
+        }
+
+        const store3 = createAccessAndLogStore({ dataDir: persistDir });
+        const srv3 = createPrintServer({
+          uploadDir: persistDir,
+          port: 0,
+          accessStore: store3,
+          getAppConfig: () => ({ setupCompleted: true, jwtSecret: 'persist-test-jwt-secret' }),
+        });
+        const started3 = await srv3.start();
+        const url3 = `http://127.0.0.1:${started3.port}`;
+        try {
+          const headLogin3 = await (
+            await fetch(`${url3}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+            })
+          ).json();
+          assert.strictEqual(headLogin3.account.mobileFeatures.invoice_download, true, 'Head Admin invoice_download ON must survive restart');
+
+          const shopSes3 = await (
+            await fetch(`${url3}/api/session?token=${encodeURIComponent(shopQrToken)}`)
+          ).json();
+          assert.strictEqual(shopSes3.mobileFeatures.invoice_download, true, 'Shop invoice_download ON must survive restart');
+        } finally {
+          await srv3.stop();
+        }
+
+        // 15c. Supabase pullAccountsFromSupabase must NOT overwrite newer local toggles with stale remote rows,
+        //      and must handle super-head-admin-root non-UUID + empty {} mobile_features fallback cleanly.
+        const http = require('http');
+        const supaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-supa-mf-'));
+        let failAccountWrites = false;
+        const staleTime = new Date(Date.now() - 60000).toISOString();
+        const remoteAccRows = new Map([
+          [
+            SUPER_HEAD_ADMIN_EMAIL,
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              username: SUPER_HEAD_ADMIN_EMAIL,
+              role: 'head_admin',
+              shop_name: 'StudyKart HQ',
+              status: 'active',
+              valid_until: '2099-12-31T23:59:59.000Z',
+              mobile_features: { invoice_download: true, id_card_a4: true },
+              updated_at: staleTime,
+            },
+          ],
+        ]);
+        let remoteMetaPayload = {};
+        let remoteMetaUpdatedAt = staleTime;
+        const mockSupa2 = http.createServer((req, res) => {
+          let body = '';
+          req.on('data', (c) => (body += c));
+          req.on('end', () => {
+            res.setHeader('Content-Type', 'application/json');
+            if (req.url.startsWith('/rest/v1/accounts')) {
+              if (req.method === 'POST' || req.method === 'PATCH') {
+                if (failAccountWrites) {
+                  res.statusCode = 503;
+                  return res.end(JSON.stringify({ error: 'Offline' }));
+                }
+                const parsed = JSON.parse(body || '{}');
+                // Reject non-UUID id like Postgres does!
+                if (parsed.id && !/^[0-9a-f-]{36}$/i.test(parsed.id)) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ code: '22P02', message: `invalid input syntax for type uuid: "${parsed.id}"` }));
+                }
+                const qId = new URL('http://x' + req.url).searchParams.get('id')?.replace(/^eq\./, '');
+                if (qId && !/^[0-9a-f-]{36}$/i.test(qId)) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ code: '22P02', message: `invalid input syntax for type uuid: "${qId}"` }));
+                }
+                const qUser = new URL('http://x' + req.url).searchParams.get('username')?.replace(/^eq\./, '');
+                const targetKey = parsed.username || qUser || Array.from(remoteAccRows.values()).find((r) => r.id === qId)?.username;
+                if (!targetKey || !remoteAccRows.has(targetKey)) {
+                  return res.end('[]');
+                }
+                const next = { ...remoteAccRows.get(targetKey), ...parsed };
+                remoteAccRows.set(targetKey, next);
+                return res.end(JSON.stringify([next]));
+              }
+              return res.end(JSON.stringify(Array.from(remoteAccRows.values())));
+            }
+            if (req.url.startsWith('/rest/v1/global_config')) {
+              if (req.method === 'POST' || req.method === 'PATCH') {
+                if (failAccountWrites) {
+                  res.statusCode = 503;
+                  return res.end(JSON.stringify({ error: 'Offline' }));
+                }
+                const parsed = JSON.parse(body || '{}');
+                if (parsed.id === 'account_meta' && parsed.payload) {
+                  remoteMetaPayload = parsed.payload;
+                  remoteMetaUpdatedAt = parsed.updated_at || new Date().toISOString();
+                }
+                return res.end(JSON.stringify([parsed]));
+              }
+              return res.end(JSON.stringify([{ id: 'account_meta', payload: remoteMetaPayload, updated_at: remoteMetaUpdatedAt }]));
+            }
+            res.end('[]');
+          });
+        });
+        await new Promise((r) => mockSupa2.listen(0, '127.0.0.1', r));
+        try {
+          const supaUrl2 = `http://127.0.0.1:${mockSupa2.address().port}`;
+          const supaStore = createAccessAndLogStore({
+            dataDir: supaDir,
+            getSupabaseConfig: () => ({ supabaseUrl: supaUrl2, supabaseServiceKey: 'srv-key' }),
+          });
+
+          // Simulate offline toggle OFF -> local pendingSupabaseSync must NOT be clobbered when pull runs later
+          failAccountWrites = true;
+          const offRes = await supaStore.updateAccount('super-head-admin-root', {
+            mobileFeatures: { invoice_download: false },
+          });
+          assert.strictEqual(offRes.account.mobileFeatures.invoice_download, false);
+
+          // Reconnect & pull stale remote row -> local OFF must survive and sync forward!
+          failAccountWrites = false;
+          await supaStore.pullAccountsFromSupabase();
+          const afterPull = supaStore.getAccountById('super-head-admin-root');
+          assert.strictEqual(afterPull.mobileFeatures.invoice_download, false, 'Stale Supabase row must NOT revert local invoice_download OFF');
+
+          // Also verify empty {} mobile_features in Supabase falls back to account_meta instead of resetting to defaults
+          await new Promise((r) => setTimeout(r, 30));
+          const remoteRow = remoteAccRows.get(SUPER_HEAD_ADMIN_EMAIL);
+          remoteRow.mobile_features = {};
+          remoteRow.updated_at = staleTime;
+          remoteMetaPayload[SUPER_HEAD_ADMIN_EMAIL] = {
+            mobileFeatures: { invoice_download: false, id_card_a4: false },
+            updatedAt: new Date(Date.now() + 5000).toISOString(),
+          };
+          remoteMetaUpdatedAt = new Date(Date.now() + 5000).toISOString();
+          const supaDirB = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-supa-mf-b-'));
+          const supaStoreB = createAccessAndLogStore({
+            dataDir: supaDirB,
+            getSupabaseConfig: () => ({ supabaseUrl: supaUrl2, supabaseServiceKey: 'srv-key' }),
+          });
+          await supaStoreB.pullAccountsFromSupabase();
+          const pulledB = supaStoreB.getAccountById('super-head-admin-root');
+          assert.strictEqual(pulledB.mobileFeatures.invoice_download, false, 'Empty {} row.mobile_features must fall back to account_meta');
+          assert.strictEqual(pulledB.mobileFeatures.id_card_a4, false);
+          fs.rmSync(supaDirB, { recursive: true, force: true });
+        } finally {
+          mockSupa2.close();
+          fs.rmSync(supaDir, { recursive: true, force: true });
+        }
+      } finally {
+        fs.rmSync(persistDir, { recursive: true, force: true });
+      }
+    }
+
+    // 16. Preserve existing Razorpay Key Secret when saving Profile with blank secret field
+    {
+      const saveSecretRes = await fetch(`${baseUrl}/api/config`, {
+        method: 'POST',
+        headers: { ...adminAuthHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentMode: 'razorpay',
+          razorpayKeyId: 'rzp_test_keepsecret',
+          razorpayKeySecret: 'super_secret_value_123',
+        }),
+      });
+      assert.strictEqual(saveSecretRes.status, 200);
+      const saveSecretBody = await saveSecretRes.json();
+      assert.strictEqual(saveSecretBody.config.hasRazorpaySecret, true);
+
+      const blankResaveRes = await fetch(`${baseUrl}/api/config`, {
+        method: 'POST',
+        headers: { ...adminAuthHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentMode: 'razorpay',
+          razorpayKeyId: 'rzp_test_keepsecret',
+          razorpayKeySecret: '',
+        }),
+      });
+      assert.strictEqual(blankResaveRes.status, 200);
+      const blankResaveBody = await blankResaveRes.json();
+      assert.strictEqual(
+        blankResaveBody.config.hasRazorpaySecret,
+        true,
+        'Empty razorpayKeySecret must never wipe an already-saved secret'
+      );
+    }
+
+    // 17. Persistent login token (no auto-expiry) & survives server restart via persisted jwtSecret
+    {
+      const restartTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-jwt-restart-'));
+      let savedCfg = { setupCompleted: true, autoDelete: true };
+      const srvA = createPrintServer({
+        uploadDir: path.join(restartTemp, 'uploads'),
+        port: 0,
+        getAppConfig: () => savedCfg,
+        updateAppConfig: (u) => {
+          savedCfg = { ...savedCfg, ...u };
+          return savedCfg;
+        },
+        accessStore,
+      });
+      const startedA = await srvA.start();
+      let persistentTok = '';
+      try {
+        const lRes = await fetch(`http://127.0.0.1:${startedA.port}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+        });
+        assert.strictEqual(lRes.status, 200);
+        const lBody = await lRes.json();
+        persistentTok = lBody.token;
+        const claims = JSON.parse(Buffer.from(persistentTok.split('.')[1], 'base64url').toString('utf8'));
+        assert.strictEqual(claims.exp, undefined, 'Interactive session JWT must not auto-expire');
+        assert.ok(savedCfg.jwtSecret && savedCfg.jwtSecret.length >= 32, 'jwtSecret must be persisted across restarts');
+      } finally {
+        await srvA.stop();
+      }
+
+      const srvB = createPrintServer({
+        uploadDir: path.join(restartTemp, 'uploads'),
+        port: 0,
+        getAppConfig: () => savedCfg,
+        updateAppConfig: (u) => {
+          savedCfg = { ...savedCfg, ...u };
+          return savedCfg;
+        },
+        accessStore,
+      });
+      const startedB = await srvB.start();
+      try {
+        const profAfterRestart = await fetch(`http://127.0.0.1:${startedB.port}/api/profile`, {
+          headers: { Authorization: `Bearer ${persistentTok}` },
+        });
+        assert.strictEqual(profAfterRestart.status, 200, 'Saved token must keep user logged in after restart');
+      } finally {
+        await srvB.stop();
+        fs.rmSync(restartTemp, { recursive: true, force: true });
+      }
+    }
+
+    // 18. Real-time Head Admin sync: same-server SSE + cross-instance Supabase propagation
+    {
+      const http = require('http');
+      const rtDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-rt-same-'));
+      try {
+        const rtStore = createAccessAndLogStore({ dataDir: rtDir });
+        const rtSrv = createPrintServer({
+          uploadDir: path.join(rtDir, 'uploads'),
+          port: 0,
+          accessStore: rtStore,
+          getAppConfig: () => ({ setupCompleted: true, jwtSecret: 'rt-same-jwt-secret' }),
+        });
+        const { port: rtPort } = await rtSrv.start();
+        const rtUrl = `http://127.0.0.1:${rtPort}`;
+        try {
+          const hLogin = await (
+            await fetch(`${rtUrl}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+            })
+          ).json();
+          const hToken = hLogin.token;
+
+          const created = await (
+            await fetch(`${rtUrl}/api/admin/accounts`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` },
+              body: JSON.stringify({
+                username: 'rt_shop@studykart.com',
+                password: 'rt_password_123',
+                shopName: 'RT Initial Shop',
+              }),
+            })
+          ).json();
+          const shopId = created.account.id;
+          const oldQr = created.account.shopQrToken;
+
+          const sLogin = await (
+            await fetch(`${rtUrl}/api/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: 'rt_shop@studykart.com', password: 'rt_password_123' }),
+            })
+          ).json();
+          const sToken = sLogin.token;
+
+          const sseCtrl = new AbortController();
+          const receivedEvents = [];
+          const sseRes = await fetch(`${rtUrl}/api/events?authToken=${encodeURIComponent(sToken)}`, {
+            signal: sseCtrl.signal,
+          });
+          const sseReader = sseRes.body.getReader();
+          const readSse = (async () => {
+            const dec = new TextDecoder();
+            let buf = '';
+            while (true) {
+              const { value, done } = await sseReader.read().catch(() => ({ done: true }));
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              const chunks = buf.split('\n\n');
+              buf = chunks.pop() || '';
+              for (const chunk of chunks) {
+                const evLine = chunk.split('\n').find((l) => l.startsWith('event: '));
+                const dataLine = chunk.split('\n').find((l) => l.startsWith('data: '));
+                if (evLine && dataLine) {
+                  receivedEvents.push({ event: evLine.slice(7).trim(), data: JSON.parse(dataLine.slice(6)) });
+                }
+              }
+            }
+          })();
+
+          // Update shopName, qrTagline, rateBw, mobileFeatures via PATCH /api/admin/accounts/:id
+          const updRes = await fetch(`${rtUrl}/api/admin/accounts/${encodeURIComponent(shopId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` },
+            body: JSON.stringify({
+              shopName: 'RT Renamed Shop',
+              qrTagline: 'Instant Print Live Tagline',
+              rateBw: 4,
+              mobileFeatures: { id_card_a4: false, invoice_download: false },
+            }),
+          });
+          assert.strictEqual(updRes.status, 200);
+
+          // Rotate QR via POST /api/admin/accounts/:id/rotate-qr
+          const rotRes = await fetch(`${rtUrl}/api/admin/accounts/${encodeURIComponent(shopId)}/rotate-qr`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${hToken}` },
+          });
+          assert.strictEqual(rotRes.status, 200);
+          const rotData = await rotRes.json();
+          assert.ok(rotData.token && rotData.token !== oldQr, 'rotate-qr must generate a new QR token');
+          assert.strictEqual((await fetch(`${rtUrl}/api/session?token=${encodeURIComponent(oldQr)}`)).status, 403);
+          assert.strictEqual((await fetch(`${rtUrl}/api/session?token=${encodeURIComponent(rotData.token)}`)).status, 200);
+
+          // Suspend via PATCH /api/admin/accounts/:id/status -> immediate 403 on /api/profile & /api/auth/login with exact suspended message
+          const suspRes = await fetch(`${rtUrl}/api/admin/accounts/${encodeURIComponent(shopId)}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` },
+            body: JSON.stringify({ status: 'suspended' }),
+          });
+          assert.strictEqual(suspRes.status, 200);
+          const profBlocked = await fetch(`${rtUrl}/api/profile`, { headers: { Authorization: `Bearer ${sToken}` } });
+          assert.strictEqual(profBlocked.status, 403, 'Suspended user must immediately get 403 on /api/profile');
+          const profBlockedBody = await profBlocked.json();
+          assert.strictEqual(profBlockedBody.blocked, true);
+          assert.strictEqual(profBlockedBody.error, 'Your account has been suspended. Please contact admin.');
+
+          const loginBlocked = await fetch(`${rtUrl}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'rt_shop@studykart.com', password: 'rt_password_123' }),
+          });
+          assert.strictEqual(loginBlocked.status, 403);
+          const loginBlockedBody = await loginBlocked.json();
+          assert.strictEqual(loginBlockedBody.blocked, true);
+          assert.strictEqual(loginBlockedBody.error, 'Your account has been suspended. Please contact admin.');
+
+          // Even an SSE connection opened WHILE suspended must still receive reactivation account_updated
+          const suspSseCtrl = new AbortController();
+          const suspSseEvents = [];
+          const suspSseRes = await fetch(`${rtUrl}/api/events?authToken=${encodeURIComponent(sToken)}`, {
+            signal: suspSseCtrl.signal,
+          });
+          const suspSseReader = suspSseRes.body.getReader();
+          const readSuspSse = (async () => {
+            const dec = new TextDecoder();
+            let buf = '';
+            while (true) {
+              const { value, done } = await suspSseReader.read().catch(() => ({ done: true }));
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              const chunks = buf.split('\n\n');
+              buf = chunks.pop() || '';
+              for (const chunk of chunks) {
+                const evLine = chunk.split('\n').find((l) => l.startsWith('event: '));
+                const dataLine = chunk.split('\n').find((l) => l.startsWith('data: '));
+                if (evLine && dataLine) {
+                  suspSseEvents.push({ event: evLine.slice(7).trim(), data: JSON.parse(dataLine.slice(6)) });
+                }
+              }
+            }
+          })();
+
+          // Reactivate -> /api/profile returns 200 again & suspended SSE receives active account_updated
+          const reactRes = await fetch(`${rtUrl}/api/admin/accounts/${encodeURIComponent(shopId)}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hToken}` },
+            body: JSON.stringify({ status: 'active' }),
+          });
+          assert.strictEqual(reactRes.status, 200);
+          assert.strictEqual(
+            (await fetch(`${rtUrl}/api/profile`, { headers: { Authorization: `Bearer ${sToken}` } })).status,
+            200
+          );
+
+          await new Promise((r) => setTimeout(r, 50));
+          suspSseCtrl.abort();
+          await readSuspSse.catch(() => {});
+          assert.ok(
+            suspSseEvents.some((e) => e.event === 'account_updated' && e.data.account?.status === 'active'),
+            'Suspended SSE stream must receive account_updated reactivation event'
+          );
+
+          await new Promise((r) => setTimeout(r, 50));
+          sseCtrl.abort();
+          await readSse.catch(() => {});
+
+          assert.ok(receivedEvents.some((e) => e.event === 'account_updated' && e.data.account?.shopName === 'RT Renamed Shop'));
+          assert.ok(receivedEvents.some((e) => e.event === 'mobile_features_updated' && e.data.mobileFeatures?.id_card_a4 === false));
+          assert.ok(receivedEvents.some((e) => e.event === 'config_updated' && e.data.qrTagline === 'Instant Print Live Tagline'));
+          assert.ok(receivedEvents.some((e) => e.event === 'qr_token_rotated' && e.data.token === rotData.token));
+          assert.ok(receivedEvents.some((e) => e.event === 'account_updated' && e.data.account?.status === 'suspended'));
+
+          // Verify undismissable #accountSuspendedLockModal HTML & client lock logic exist
+          const deskHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+          assert.ok(deskHtml.includes('id="accountSuspendedLockModal"'));
+          assert.ok(deskHtml.includes('z-index:9999'));
+          assert.ok(deskHtml.includes('Your account has been suspended. Please contact admin.'));
+          const deskJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+          assert.ok(deskJs.includes('showAccountSuspendedLock'));
+          assert.ok(deskJs.includes('hideAccountSuspendedLock'));
+          assert.ok(deskJs.includes('setWorkspaceInert'));
+        } finally {
+          await rtSrv.stop();
+        }
+      } finally {
+        fs.rmSync(rtDir, { recursive: true, force: true });
+      }
+    }
+
+    // 19. Cross-instance sync across two servers sharing Supabase (mockSupa)
+    {
+      const http = require('http');
+      const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-cross-a-'));
+      const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-cross-b-'));
+      const supaRows = new Map();
+      let metaPayload = {};
+      let metaUpdatedAt = new Date().toISOString();
+
+      const mockSupa = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => {
+          res.setHeader('Content-Type', 'application/json');
+          const urlObj = new URL('http://x' + req.url);
+          if (req.url.startsWith('/rest/v1/accounts')) {
+            const qId = urlObj.searchParams.get('id')?.replace(/^eq\./, '');
+            const qUser = urlObj.searchParams.get('username')?.replace(/^eq\./, '');
+            if (req.method === 'DELETE') {
+              let targetKey = qUser;
+              if (!targetKey && qId) {
+                targetKey = Array.from(supaRows.values()).find((r) => r.id === qId)?.username;
+              }
+              if (targetKey) supaRows.delete(targetKey);
+              return res.end(JSON.stringify([]));
+            }
+            if (req.method === 'POST' || req.method === 'PATCH') {
+              const parsed = JSON.parse(body || '{}');
+              const targetKey = parsed.username || qUser || Array.from(supaRows.values()).find((r) => r.id === qId)?.username;
+              if (!targetKey) return res.end('[]');
+              const existing = supaRows.get(targetKey) || {};
+              if (req.method === 'PATCH' && !supaRows.has(targetKey)) {
+                return res.end('[]');
+              }
+              const merged = { ...existing, ...parsed };
+              supaRows.set(targetKey, merged);
+              return res.end(JSON.stringify([merged]));
+            }
+            let list = Array.from(supaRows.values());
+            if (qUser) list = list.filter((r) => r.username === qUser);
+            if (qId) list = list.filter((r) => r.id === qId);
+            return res.end(JSON.stringify(list));
+          }
+          if (req.url.startsWith('/rest/v1/global_config')) {
+            if (req.method === 'POST' || req.method === 'PATCH') {
+              const parsed = JSON.parse(body || '{}');
+              if (parsed.id === 'account_meta' && parsed.payload) {
+                metaPayload = parsed.payload;
+                metaUpdatedAt = parsed.updated_at || new Date().toISOString();
+              }
+              return res.end(JSON.stringify([parsed]));
+            }
+            return res.end(JSON.stringify([{ id: 'account_meta', payload: metaPayload, updated_at: metaUpdatedAt }]));
+          }
+          res.end('[]');
+        });
+      });
+
+      await new Promise((r) => mockSupa.listen(0, '127.0.0.1', r));
+      const mockSupaUrl = `http://127.0.0.1:${mockSupa.address().port}`;
+      const sharedCfg = {
+        setupCompleted: true,
+        jwtSecret: 'cross-instance-shared-jwt-secret-32',
+        supabaseUrl: mockSupaUrl,
+        supabaseServiceKey: 'test-srv-key',
+      };
+
+      const storeA = createAccessAndLogStore({
+        dataDir: dirA,
+        getSupabaseConfig: () => ({ supabaseUrl: mockSupaUrl, supabaseServiceKey: 'test-srv-key' }),
+      });
+      const storeB = createAccessAndLogStore({
+        dataDir: dirB,
+        getSupabaseConfig: () => ({ supabaseUrl: mockSupaUrl, supabaseServiceKey: 'test-srv-key' }),
+      });
+      await storeA.pushAllAccountsToSupabase();
+
+      const srvA = createPrintServer({
+        uploadDir: path.join(dirA, 'uploads'),
+        port: 0,
+        accessStore: storeA,
+        getAppConfig: () => sharedCfg,
+      });
+      const srvB = createPrintServer({
+        uploadDir: path.join(dirB, 'uploads'),
+        port: 0,
+        accessStore: storeB,
+        getAppConfig: () => sharedCfg,
+      });
+      const startedA = await srvA.start();
+      const startedB = await srvB.start();
+      const urlA = `http://127.0.0.1:${startedA.port}`;
+      const urlB = `http://127.0.0.1:${startedB.port}`;
+
+      try {
+        const headA = await (
+          await fetch(`${urlA}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: SUPER_HEAD_ADMIN_EMAIL, password: '@Rajan2005' }),
+          })
+        ).json();
+
+        // Head Admin on Laptop A creates shop user
+        const created = await (
+          await fetch(`${urlA}/api/admin/accounts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headA.token}` },
+            body: JSON.stringify({
+              username: 'cross_shop@studykart.com',
+              password: 'cross_password_123',
+              shopName: 'Cross Shop A',
+            }),
+          })
+        ).json();
+        const crossId = created.account.id;
+        const initialQr = created.account.shopQrToken;
+
+        // Shop user signs in on Laptop B and opens SSE on Laptop B
+        const loginB = await (
+          await fetch(`${urlB}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'cross_shop@studykart.com', password: 'cross_password_123' }),
+          })
+        ).json();
+        assert.ok(loginB.token, 'Shop user must be able to sign in on Laptop B');
+        const tokenB = loginB.token;
+
+        const sseCtrlB = new AbortController();
+        const sseEventsB = [];
+        const sseResB = await fetch(`${urlB}/api/events?authToken=${encodeURIComponent(tokenB)}`, {
+          signal: sseCtrlB.signal,
+        });
+        const sseReaderB = sseResB.body.getReader();
+        const readSseB = (async () => {
+          const dec = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { value, done } = await sseReaderB.read().catch(() => ({ done: true }));
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            const chunks = buf.split('\n\n');
+            buf = chunks.pop() || '';
+            for (const chunk of chunks) {
+              const evLine = chunk.split('\n').find((l) => l.startsWith('event: '));
+              const dataLine = chunk.split('\n').find((l) => l.startsWith('data: '));
+              if (evLine && dataLine) {
+                sseEventsB.push({ event: evLine.slice(7).trim(), data: JSON.parse(dataLine.slice(6)) });
+              }
+            }
+          }
+        })();
+
+        // 19a. Mobile layout + shopName + qrTagline update on Laptop A propagates to Laptop B
+        await fetch(`${urlA}/api/admin/accounts/${encodeURIComponent(crossId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headA.token}` },
+          body: JSON.stringify({
+            shopName: 'Cross Shop Updated',
+            qrTagline: 'Cross Tagline Synced',
+            mobileFeatures: { id_card_a4: false, passport_photo: false },
+          }),
+        });
+        const profB1 = await fetch(`${urlB}/api/profile`, { headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.strictEqual(profB1.status, 200);
+        const profB1Data = await profB1.json();
+        assert.strictEqual(profB1Data.account.shopName, 'Cross Shop Updated');
+        assert.strictEqual(profB1Data.account.settings.qrTagline, 'Cross Tagline Synced');
+        assert.strictEqual(profB1Data.account.mobileFeatures.id_card_a4, false);
+
+        // 19b. QR rotation on Laptop A propagates to Laptop B (/api/session & SSE)
+        const rotA = await (
+          await fetch(`${urlA}/api/admin/accounts/${encodeURIComponent(crossId)}/rotate-qr`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${headA.token}` },
+          })
+        ).json();
+        assert.ok(rotA.token && rotA.token !== initialQr);
+
+        const sesB = await fetch(`${urlB}/api/session`, { headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.strictEqual(sesB.status, 200);
+        const sesBData = await sesB.json();
+        assert.strictEqual(sesBData.token, rotA.token, 'Laptop B /api/session must return rotated QR token');
+        assert.strictEqual(sesBData.config.qrTagline, 'Cross Tagline Synced');
+        assert.strictEqual((await fetch(`${urlB}/api/session?token=${encodeURIComponent(initialQr)}`)).status, 403);
+        assert.strictEqual((await fetch(`${urlB}/api/session?token=${encodeURIComponent(rotA.token)}`)).status, 200);
+
+        // 19c. Block / Suspend on Laptop A immediately enforces 403 on Laptop B
+        await fetch(`${urlA}/api/admin/accounts/${encodeURIComponent(crossId)}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headA.token}` },
+          body: JSON.stringify({ status: 'blocked' }),
+        });
+        const blockedProfB = await fetch(`${urlB}/api/profile`, { headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.strictEqual(blockedProfB.status, 403, 'Blocked user on Laptop A must get 403 on Laptop B');
+
+        // Reactivate on Laptop A -> Laptop B immediately allows access again
+        await fetch(`${urlA}/api/admin/accounts/${encodeURIComponent(crossId)}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${headA.token}` },
+          body: JSON.stringify({ status: 'active' }),
+        });
+        const activeProfB = await fetch(`${urlB}/api/profile`, { headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.strictEqual(activeProfB.status, 200);
+
+        // 19d. Delete on Laptop A propagates to Laptop B (401 + account_deleted SSE)
+        await fetch(`${urlA}/api/admin/accounts/${encodeURIComponent(crossId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${headA.token}` },
+        });
+        const deletedProfB = await fetch(`${urlB}/api/profile`, { headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.strictEqual(deletedProfB.status, 401, 'Deleted user on Laptop A must get 401 on Laptop B');
+
+        await new Promise((r) => setTimeout(r, 50));
+        sseCtrlB.abort();
+        await readSseB.catch(() => {});
+
+        assert.ok(sseEventsB.some((e) => e.event === 'mobile_features_updated' && e.data.mobileFeatures?.id_card_a4 === false));
+        assert.ok(sseEventsB.some((e) => e.event === 'qr_token_rotated' && e.data.token === rotA.token));
+        assert.ok(sseEventsB.some((e) => e.event === 'account_updated' && e.data.account?.status === 'blocked'));
+        assert.ok(sseEventsB.some((e) => e.event === 'account_deleted' && e.data.accountId === crossId));
+      } finally {
+        await srvA.stop();
+        await srvB.stop();
+        mockSupa.close();
+        fs.rmSync(dirA, { recursive: true, force: true });
+        fs.rmSync(dirB, { recursive: true, force: true });
+      }
+    }
+
+    console.log('All StudyKart Print QR tests passed!');
   } finally {
     await server.stop();
     fs.rmSync(tempDir, { recursive: true, force: true });

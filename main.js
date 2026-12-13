@@ -16,7 +16,18 @@ const {
 // Keep userData path consistent with the Windows NSIS installer ($APPDATA\StudyKart)
 const fs = require('fs');
 const crypto = require('crypto');
+app.setName('StudyKart Print QR');
 app.setPath('userData', path.join(app.getPath('appData'), 'StudyKart'));
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.studykart.desktop');
+}
+
+function getWindowIconPath() {
+  const icoPath = path.join(__dirname, 'build', 'icon.ico');
+  if (fs.existsSync(icoPath)) return icoPath;
+  const pngPath = path.join(__dirname, 'public', 'logo.png');
+  return fs.existsSync(pngPath) ? pngPath : undefined;
+}
 
 // Runtime integrity verification when packaged with integrity.json
 (function verifyRuntimeIntegrity() {
@@ -44,6 +55,7 @@ const SEED_CONFIG_PATH = path.join(path.dirname(process.execPath), 'default-conf
 
 let mainWindow = null;
 let printServer = null;
+let accountSyncInterval = null;
 let serverPort = 4721;
 let cachedPrinters = [];
 let appConfig = fs.existsSync(CONFIG_PATH)
@@ -277,7 +289,8 @@ async function executePrintJob({
     parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     width: 900,
     height: 700,
-    title: 'Print Preview',
+    icon: getWindowIconPath(),
+    title: 'StudyKart Print QR — Print Preview',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -403,6 +416,11 @@ async function startBackend() {
     const info = await printServer.start();
     serverPort = info.port;
   }
+  if (accountSyncInterval) clearInterval(accountSyncInterval);
+  accountSyncInterval = setInterval(() => {
+    printServer?.syncAccountsNow?.().catch(() => {});
+  }, 10 * 1000);
+  accountSyncInterval.unref();
 }
 
 function createWindow() {
@@ -411,7 +429,8 @@ function createWindow() {
     height: 860,
     minWidth: 1000,
     minHeight: 700,
-    title: 'StudyKart — Counter Studio',
+    icon: getWindowIconPath(),
+    title: 'StudyKart Print QR',
     backgroundColor: '#F4F7F9',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -463,6 +482,10 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
+  if (accountSyncInterval) {
+    clearInterval(accountSyncInterval);
+    accountSyncInterval = null;
+  }
   if (printServer) {
     await printServer.stop();
   }

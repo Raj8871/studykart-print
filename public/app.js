@@ -1,4 +1,11 @@
-const STUDYKART_LOGO_SVG = `<svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" rx="9" fill="#0F172A"/><path d="M14 11H26V15.5H16.5V18H23.5C25.7 18 27.5 19.8 27.5 22V24C27.5 26.2 25.7 28 23.5 28H12V23.5H23V21.8H16C13.8 21.8 12 20 12 17.8V13C12 11.9 12.9 11 14 11Z" fill="#FFFFFF"/><circle cx="29" cy="11" r="3.5" fill="#0284C7"/></svg>`;
+const STUDYKART_BRAND_NAME = 'StudyKart Print QR';
+const STUDYKART_LOGO_SVG = '<img src="/assets/logo.svg" alt="StudyKart Print QR" style="width:100%;height:100%;object-fit:contain;display:block;" />';
+
+function resolveDisplayShopName(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean || clean === 'StudyKart' || clean === 'Study Card Print') return STUDYKART_BRAND_NAME;
+  return clean;
+}
 
 const state = {
   jobs: [],
@@ -6,6 +13,7 @@ const state = {
   currentAdmin: null,
   authToken: '',
   editingUserId: null,
+  editingUserAccount: null,
   editingUserLogo: undefined,
   ownLogoDraft: undefined,
   newAccLogoDraft: '',
@@ -19,7 +27,7 @@ const state = {
     requireAccountLogin: false,
     bwPrinter: '',
     colorPrinter: '',
-    shopName: 'StudyKart',
+    shopName: STUDYKART_BRAND_NAME,
   },
   printers: [],
   wizardMode: 'usb',
@@ -56,28 +64,205 @@ window.alert = (msg) => {
   showAppToast(text, looksErr);
 };
 
+const SUSPENDED_LOCK_MSG = 'Your account has been suspended. Please contact admin.';
+
+function decodeJwtSub(token) {
+  try {
+    if (!token || typeof token !== 'string') return null;
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+    const payload = JSON.parse(json);
+    return payload?.sub ? String(payload.sub) : null;
+  } catch {
+    return null;
+  }
+}
+
+function getActiveAuthAccountId() {
+  if (state.currentAdmin?.id) return state.currentAdmin.id;
+  try {
+    const cached = JSON.parse(localStorage.getItem('sk_desk_user') || 'null');
+    if (cached?.id) return cached.id;
+  } catch {}
+  return decodeJwtSub(state.authToken);
+}
+
+function isAccountSuspendedLocked() {
+  return Boolean(document.getElementById('accountSuspendedLockModal')?.classList.contains('open'));
+}
+
+function setWorkspaceInert(locked) {
+  document.querySelectorAll('body > header, body > main, body > #globalBroadcastBanner').forEach((el) => {
+    if (locked) el.setAttribute('inert', '');
+    else el.removeAttribute('inert');
+  });
+  document.querySelectorAll('.modal-backdrop').forEach((m) => {
+    if (m.id === 'accountSuspendedLockModal') return;
+    if (locked) m.setAttribute('inert', '');
+    else m.removeAttribute('inert');
+  });
+}
+
+function showAccountSuspendedLock(message = SUSPENDED_LOCK_MSG) {
+  const modal = document.getElementById('accountSuspendedLockModal');
+  const msgEl = document.getElementById('suspendedLockMessage');
+  if (msgEl) {
+    msgEl.textContent = SUSPENDED_LOCK_MSG;
+  }
+  document.querySelectorAll('.modal-backdrop').forEach((m) => {
+    if (m.id === 'accountSuspendedLockModal') return;
+    if (m.id === 'desktopLoginGate' && !state.authToken) return;
+    m.classList.remove('open');
+  });
+  setWorkspaceInert(true);
+  if (modal) modal.classList.add('open');
+  const recheckBtn = document.getElementById('btnSuspendedRecheck');
+  if (recheckBtn) recheckBtn.style.display = state.authToken ? '' : 'none';
+}
+
+function hideAccountSuspendedLock() {
+  const modal = document.getElementById('accountSuspendedLockModal');
+  if (modal) modal.classList.remove('open');
+  setWorkspaceInert(false);
+}
+
+function forceAccountLogout(message = SUSPENDED_LOCK_MSG, { isExpired = false } = {}) {
+  const hadAuth = Boolean(state.authToken || state.currentAdmin);
+  hideAccountSuspendedLock();
+  localStorage.removeItem('sk_desk_user');
+  localStorage.removeItem('sk_auth_token');
+  sessionStorage.removeItem('sk_desk_user');
+  sessionStorage.removeItem('sk_auth_token');
+  state.currentAdmin = null;
+  state.authToken = '';
+  state.session = null;
+  clearWorkspaceToolsAndQueue();
+  document.querySelectorAll('.modal-backdrop').forEach((m) => {
+    if (m.id !== 'desktopLoginGate') m.classList.remove('open');
+  });
+  const passInput = document.getElementById('deskLoginPass');
+  if (passInput) passInput.value = '';
+  const errEl = document.getElementById('deskLoginErr');
+  if (errEl) {
+    errEl.textContent = message;
+    errEl.style.display = 'block';
+  }
+  const gate = document.getElementById('desktopLoginGate');
+  if (gate) gate.classList.add('open');
+  showAppToast(isExpired ? 'Account premium expired. Please sign in to renew your subscription.' : message, true);
+  if (hadAuth && typeof reconnectEvents === 'function') {
+    reconnectEvents();
+  }
+}
+
+async function applyLiveAccountUpdate(acc, { reloadSession = true } = {}) {
+  if (!acc) return;
+  const activeId = getActiveAuthAccountId();
+  const activeUser = state.currentAdmin?.username || (() => {
+    try { return JSON.parse(localStorage.getItem('sk_desk_user') || 'null')?.username || null; } catch { return null; }
+  })();
+  const isSameUser =
+    (acc.id && activeId && acc.id === activeId) ||
+    (acc.username && activeUser && acc.username === activeUser);
+  if (!isSameUser) return;
+
+  if (acc.status !== 'active') {
+    state.currentAdmin = acc;
+    localStorage.setItem('sk_desk_user', JSON.stringify(acc));
+    showAccountSuspendedLock(SUSPENDED_LOCK_MSG);
+    return;
+  }
+  if (acc.validUntil && new Date(acc.validUntil).getTime() <= Date.now()) {
+    forceAccountLogout('Account premium has expired. Please sign in to renew your subscription.', { isExpired: true });
+    return;
+  }
+
+  const wasLocked = isAccountSuspendedLocked();
+  if (wasLocked) {
+    hideAccountSuspendedLock();
+    document.getElementById('desktopLoginGate')?.classList.remove('open');
+  }
+
+  const prevAcc = state.currentAdmin;
+  const qrChanged = Boolean(prevAcc?.shopQrToken && acc.shopQrToken && prevAcc.shopQrToken !== acc.shopQrToken);
+  state.currentAdmin = acc;
+  localStorage.setItem('sk_desk_user', JSON.stringify(acc));
+  applyDesktopRbac(acc);
+
+  if (typeof configPatchInFlight !== 'undefined' && configPatchInFlight === 0) {
+    const accSettings = acc.settings && typeof acc.settings === 'object' ? acc.settings : {};
+    state.config = {
+      ...(state.config || {}),
+      ...accSettings,
+      shopName: resolveDisplayShopName(accSettings.shopName || acc.shopName || state.config?.shopName),
+      rateBwPerPage: Number(accSettings.rateBwPerPage ?? acc.rateBw ?? state.config?.rateBwPerPage ?? 2),
+      rateColorPerPage: Number(accSettings.rateColorPerPage ?? acc.rateColor ?? state.config?.rateColorPerPage ?? 10),
+      rateDuplexPerPage: Number(acc.rateDuplex ?? state.config?.rateDuplexPerPage ?? 1.5),
+    };
+    if (typeof applyConfigToControls === 'function') {
+      applyConfigToControls();
+    }
+  }
+
+  if (state.session) {
+    state.session.mobileFeatures = acc.mobileFeatures;
+    if (state.session.shop) {
+      state.session.shop.mobileFeatures = acc.mobileFeatures;
+      state.session.shop.shopName = resolveDisplayShopName(acc.shopName || state.config?.shopName);
+    }
+  }
+
+  if (document.getElementById('profTabMobile') && typeof profFeaturePatchInFlight !== 'undefined' && profFeaturePatchInFlight === 0) {
+    syncFeatureTogglesUI(
+      '.prof-feature-toggle',
+      'profMobilePreviewList',
+      'profPreviewShopName',
+      resolveDisplayShopName(acc.shopName || state.config?.shopName),
+      acc.mobileFeatures
+    );
+  }
+
+  if (document.getElementById('tab-profile')?.classList.contains('active')) {
+    const activeEl = document.activeElement;
+    const setIfIdle = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && activeEl !== el && val !== undefined) el.value = val;
+    };
+    setIfIdle('profShopName', resolveDisplayShopName(acc.shopName));
+    setIfIdle('profQrTagline', state.config?.qrTagline || '');
+    setIfIdle('profRateBw', Number(acc.rateBw ?? 2));
+    setIfIdle('profRateColor', Number(acc.rateColor ?? 10));
+    state.ownLogoDraft = acc.shopLogo || '';
+    renderLogoInto(document.getElementById('profLogoPreview'), state.ownLogoDraft);
+  }
+
+  if (reloadSession) {
+    await loadSession().catch(() => {});
+  }
+  if (wasLocked) {
+    await loadJobs().catch(() => {});
+    showAppToast('Your account has been reactivated!');
+  } else if (qrChanged) {
+    showAppToast('Shop QR Code was updated by Head Admin.');
+  }
+}
+
 async function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers || {});
   if (state.authToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${state.authToken}`);
   }
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { cache: options.cache || 'no-store', ...options, headers });
   if ((res.status === 401 || res.status === 403) && url !== '/api/auth/login' && !url.startsWith('/api/subscription/')) {
     let errData = null;
-    if (res.status === 403) {
-      try { errData = await res.clone().json(); } catch {}
-    }
-    if (res.status === 401 || errData?.expired) {
-      sessionStorage.removeItem('sk_desk_user');
-      sessionStorage.removeItem('sk_auth_token');
-      state.currentAdmin = null;
-      state.authToken = '';
-      clearWorkspaceToolsAndQueue();
-      const gate = document.getElementById('desktopLoginGate');
-      if (gate) gate.classList.add('open');
-      if (errData?.expired) {
-        showAppToast('Account premium expired. Please sign in to renew your subscription.', true);
-      }
+    try { errData = await res.clone().json(); } catch {}
+    if (res.status === 401 || errData?.deleted) {
+      forceAccountLogout(errData?.error || 'Account session expired or removed. Please sign in.');
+    } else if (errData?.expired) {
+      forceAccountLogout('Account premium expired. Please sign in to renew your subscription.', { isExpired: true });
+    } else if (errData?.blocked || /blocked|suspended/i.test(String(errData?.error || ''))) {
+      showAccountSuspendedLock(SUSPENDED_LOCK_MSG);
     }
   }
   return res;
@@ -92,10 +277,16 @@ function clearWorkspaceToolsAndQueue() {
   if (typeof deskCrop !== 'undefined') {
     deskCrop.img = null;
   }
-  ['idFrontInput', 'idBackInput', 'passPhotoInput', 'imgPdfInput', 'localQuickUpload'].forEach((id) => {
+  ['idFrontInput', 'idBackInput', 'passPhotoInput', 'pdfImagesInput', 'localQuickUpload'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
+  const pdfCountEl = document.getElementById('pdfImageCount');
+  if (pdfCountEl) pdfCountEl.textContent = '0';
+  const pdfListEl = document.getElementById('pdfPreviewList');
+  if (pdfListEl) {
+    pdfListEl.innerHTML = '<div class="empty-state">Select images on the left to preview and convert to A4 PDF.</div>';
+  }
   if (typeof renderQueue === 'function') renderQueue();
   if (typeof renderIdCardCanvas === 'function') renderIdCardCanvas();
   if (typeof renderPassportCanvas === 'function') renderPassportCanvas();
@@ -104,7 +295,7 @@ function clearWorkspaceToolsAndQueue() {
 function renderLogoInto(containerEl, logoDataUrl) {
   if (!containerEl) return;
   if (logoDataUrl && /^data:image\//i.test(logoDataUrl)) {
-    containerEl.innerHTML = `<img src="${logoDataUrl}" alt="Shop Logo" style="width:100%;height:100%;object-fit:cover;" />`;
+    containerEl.innerHTML = `<img src="${logoDataUrl}" alt="Shop Logo" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
   } else {
     containerEl.innerHTML = STUDYKART_LOGO_SVG;
   }
@@ -131,18 +322,18 @@ async function compressLogoToBase64(file) {
 }
 
 function applyShopIdentityUI(account) {
-  const shopName = account?.shopName || state.config.shopName || 'StudyKart';
-  const logo = account?.shopLogo || '';
+  const shopName = resolveDisplayShopName(account?.shopName || state.config.shopName);
+  const logo = account?.shopLogo || state.session?.shop?.shopLogo || '';
   const topTitle = document.getElementById('topbarShopTitle');
   const topSub = document.getElementById('topbarBrandSub');
   if (topTitle) topTitle.textContent = shopName;
-  if (topSub) topSub.textContent = 'StudyKart';
+  if (topSub) topSub.textContent = STUDYKART_BRAND_NAME;
   renderLogoInto(document.getElementById('topbarLogoSlot'), logo);
 
   const profTitle = document.getElementById('profModalTitle');
   const profSub = document.getElementById('profModalSub');
   if (profTitle) profTitle.textContent = shopName;
-  if (profSub) profSub.textContent = 'StudyKart';
+  if (profSub) profSub.textContent = STUDYKART_BRAND_NAME;
   renderLogoInto(document.getElementById('profHeaderLogoSlot'), logo);
 }
 
@@ -201,7 +392,7 @@ function openPremiumExpiredModal(data = {}) {
   state.renewalToken = data.renewalToken || '';
   state.renewalInfo = info;
 
-  document.getElementById('expShopName').textContent = info.shopName || 'StudyKart';
+  document.getElementById('expShopName').textContent = resolveDisplayShopName(info.shopName);
   document.getElementById('expUsername').textContent = info.username || '-';
   document.getElementById('expValidUntil').textContent = info.validUntil
     ? new Date(info.validUntil).toLocaleDateString()
@@ -253,7 +444,7 @@ async function completeLoginSuccess(data) {
   state.renewalInfo = null;
   state.config = {
     ...(state.config || {}),
-    shopName: data.account?.shopName || 'StudyKart',
+    shopName: resolveDisplayShopName(data.account?.shopName),
     defaultDuplex: false,
     autoPrint: true,
     autoDelete: true,
@@ -261,10 +452,15 @@ async function completeLoginSuccess(data) {
     theme: { ...DEFAULT_THEME },
   };
   applyThemeConfig(DEFAULT_THEME);
-  sessionStorage.setItem('sk_auth_token', state.authToken);
-  sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+  localStorage.setItem('sk_auth_token', state.authToken);
+  localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
   clearWorkspaceToolsAndQueue();
   applyDesktopRbac(data.account);
+  const errEl = document.getElementById('deskLoginErr');
+  if (errEl) {
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+  }
   document.getElementById('desktopLoginGate')?.classList.remove('open');
   document.getElementById('premiumExpiredModal')?.classList.remove('open');
   reconnectEvents();
@@ -293,12 +489,63 @@ document.getElementById('btnDeskLogin').addEventListener('click', async () => {
     return;
   }
   if (!res.ok) {
+    if (res.status === 403 && (data.blocked || /suspended|blocked/i.test(String(data.error || '')))) {
+      errEl.textContent = SUSPENDED_LOCK_MSG;
+      errEl.style.display = 'block';
+      showAccountSuspendedLock(SUSPENDED_LOCK_MSG);
+      return;
+    }
     errEl.textContent = data.error || 'Invalid login credentials';
     errEl.style.display = 'block';
     return;
   }
+  hideAccountSuspendedLock();
   await completeLoginSuccess(data);
 });
+
+document.getElementById('btnSuspendedRecheck')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnSuspendedRecheck');
+  const sub = document.getElementById('suspendedLockSub');
+  if (!state.authToken) return;
+  if (btn) btn.disabled = true;
+  if (sub) sub.textContent = 'Checking account status...';
+  try {
+    await syncLiveAccountProfile();
+    if (isAccountSuspendedLocked() && sub) {
+      sub.textContent = 'Account is still suspended. Please contact admin.';
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnSuspendedSwitchAccount')?.addEventListener('click', () => {
+  if (state.authToken) {
+    forceAccountLogout('Please sign in with an active account.');
+  } else {
+    hideAccountSuspendedLock();
+    document.getElementById('desktopLoginGate')?.classList.add('open');
+  }
+});
+
+document.getElementById('accountSuspendedLockModal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'accountSuspendedLockModal') {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+});
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!isAccountSuspendedLocked()) return;
+    if (e.key === 'Escape' || e.altKey || (e.ctrlKey && e.key.toLowerCase() !== 'r')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  true
+);
 
 document.getElementById('deskLoginPass').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') document.getElementById('btnDeskLogin').click();
@@ -322,7 +569,7 @@ document.getElementById('btnExpCheckStatus')?.addEventListener('click', async ()
   const data = await res.json();
   if (res.ok && data.active && data.token && data.account) {
     await completeLoginSuccess(data);
-    showAppToast('Subscription active! Welcome back to StudyKart.');
+    showAppToast(`Subscription active! Welcome back to ${STUDYKART_BRAND_NAME}.`);
     return;
   }
   fb.style.display = 'block';
@@ -390,7 +637,7 @@ document.getElementById('btnPaySubscriptionRzp')?.addEventListener('click', asyn
     key: order.keyId,
     amount: order.amountPaise,
     currency: order.currency || 'INR',
-    name: order.shopName || 'StudyKart',
+    name: resolveDisplayShopName(order.shopName),
     description: `Subscription Renewal (+${order.renewalDays || 30} days)`,
     order_id: order.orderId,
     handler: async (resp) => {
@@ -421,13 +668,15 @@ document.getElementById('btnPaySubscriptionRzp')?.addEventListener('click', asyn
 
 document.getElementById('btnDeskLogout').addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  localStorage.removeItem('sk_desk_user');
+  localStorage.removeItem('sk_auth_token');
   sessionStorage.removeItem('sk_desk_user');
   sessionStorage.removeItem('sk_auth_token');
   state.currentAdmin = null;
   state.authToken = '';
   state.config = {
     setupCompleted: true,
-    shopName: 'StudyKart',
+    shopName: STUDYKART_BRAND_NAME,
     defaultDuplex: false,
     autoPrint: true,
     autoDelete: true,
@@ -672,43 +921,71 @@ function applyConfigToControls() {
   updateStatusPill();
 }
 
+let configPatchSeq = 0;
+let configPatchInFlight = 0;
+
 async function persistConfig(updates) {
+  const prevConfig = state.config ? { ...state.config } : {};
   const mergedTheme =
     updates?.theme && typeof updates.theme === 'object'
       ? { ...(state.config?.theme || {}), ...updates.theme }
       : state.config?.theme;
   state.config = { ...(state.config || {}), ...(updates || {}), ...(mergedTheme ? { theme: mergedTheme } : {}) };
-  let saved;
-  if (state.authToken) {
-    const res = await apiFetch('/api/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showAppToast(data.error || 'Could not save setting.');
-      return;
+  const seq = ++configPatchSeq;
+  configPatchInFlight += 1;
+  try {
+    let saved;
+    if (state.authToken) {
+      const res = await apiFetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (seq === configPatchSeq) {
+          state.config = prevConfig;
+          applyConfigToControls();
+        }
+        showAppToast(data.error || 'Could not save setting.', true);
+        return;
+      }
+      saved = data.config;
+      if (data.account) {
+        state.currentAdmin = data.account;
+        localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+      }
+    } else if (window.electronAPI?.saveConfig) {
+      saved = await window.electronAPI.saveConfig(updates);
+    } else {
+      const res = await apiFetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (seq === configPatchSeq) {
+          state.config = prevConfig;
+          applyConfigToControls();
+        }
+        showAppToast(data.error || 'Could not save setting.', true);
+        return;
+      }
+      saved = data.config;
     }
-    saved = data.config;
-    if (data.account) {
-      state.currentAdmin = data.account;
-      sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+    if (saved && seq === configPatchSeq) {
+      state.config = saved;
+      applyConfigToControls();
     }
-  } else if (window.electronAPI?.saveConfig) {
-    saved = await window.electronAPI.saveConfig(updates);
-  } else {
-    const res = await apiFetch('/api/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) saved = data.config;
-  }
-  if (saved) {
-    state.config = saved;
-    applyConfigToControls();
+  } catch (err) {
+    if (seq === configPatchSeq) {
+      state.config = prevConfig;
+      applyConfigToControls();
+    }
+    showAppToast(err?.message || 'Could not save setting.', true);
+  } finally {
+    configPatchInFlight = Math.max(0, configPatchInFlight - 1);
   }
 }
 
@@ -802,7 +1079,7 @@ async function loadAccounts() {
       acc.status === 'active' ? 'tag-printed' : acc.status === 'suspended' ? 'tag-warning' : 'tag-rejected';
     tr.innerHTML = `
       <td><strong>${escapeHtml(acc.username)}</strong>${acc.protected ? ' <span class="tag tag-color">LOCKED</span>' : ''}</td>
-      <td>${escapeHtml(acc.shopName || 'StudyKart')} <span style="color:#64748b;font-size:11px;">(StudyKart)</span></td>
+      <td>${escapeHtml(resolveDisplayShopName(acc.shopName))} <span style="color:#64748b;font-size:11px;">(${STUDYKART_BRAND_NAME})</span></td>
       <td>${escapeHtml(acc.role)}</td>
       <td><span class="tag ${badgeClass}">${escapeHtml(acc.status)}</span></td>
       <td class="mono">${new Date(acc.validUntil).toLocaleDateString()}</td>
@@ -894,7 +1171,7 @@ document.getElementById('btnCreateAccount').addEventListener('click', async () =
       password,
       role,
       shopName,
-      brandName: 'StudyKart',
+      brandName: STUDYKART_BRAND_NAME,
       shopLogo: state.newAccLogoDraft || '',
       rateBw,
       rateColor,
@@ -919,7 +1196,7 @@ document.getElementById('btnRefreshLogs').addEventListener('click', loadAuditLog
 
 document.getElementById('btnPushGlobalUpdate').addEventListener('click', async () => {
   const payload = {
-    shopName: document.getElementById('profShopName').value.trim() || state.config.shopName || 'StudyKart',
+    shopName: resolveDisplayShopName(document.getElementById('profShopName').value.trim() || state.config.shopName),
     qrTagline: document.getElementById('profQrTagline').value.trim() || state.config.qrTagline,
     rateBwPerPage: Number(document.getElementById('profRateBw').value) || 0,
     rateColorPerPage: Number(document.getElementById('profRateColor').value) || 0,
@@ -1049,23 +1326,30 @@ async function refreshSupabaseStatusChip() {
   }
 }
 
+let profileViewSeq = 0;
+
 async function openProfileView() {
+  const viewSeq = ++profileViewSeq;
   showDashboardTab('profile');
   if (state.authToken) {
     const profRes = await apiFetch('/api/profile');
+    if (viewSeq !== profileViewSeq) return;
     if (profRes.ok) {
       const profData = await profRes.json();
+      if (viewSeq !== profileViewSeq) return;
       if (profData.account) {
         state.currentAdmin = profData.account;
-        sessionStorage.setItem('sk_desk_user', JSON.stringify(profData.account));
+        localStorage.setItem('sk_desk_user', JSON.stringify(profData.account));
         applyDesktopRbac(profData.account);
       }
     }
-  } else if (window.electronAPI?.getConfig) {
+  } else if (window.electronAPI?.getConfig && configPatchInFlight === 0) {
     state.config = await window.electronAPI.getConfig();
+    if (viewSeq !== profileViewSeq) return;
   }
   await loadSession();
-  const activeShopName = state.currentAdmin?.shopName || state.config.shopName || 'StudyKart';
+  if (viewSeq !== profileViewSeq) return;
+  const activeShopName = resolveDisplayShopName(state.currentAdmin?.shopName || state.config.shopName);
   state.ownLogoDraft = state.currentAdmin?.shopLogo || '';
   document.getElementById('profShopName').value = activeShopName;
   document.getElementById('profQrTagline').value =
@@ -1079,12 +1363,31 @@ async function openProfileView() {
   document.getElementById('profRatePass12').value = state.config.ratePassport12 ?? 50;
   document.getElementById('profPaymentMode').value = state.config.paymentMode || 'off';
   document.getElementById('profRzpKeyId').value = state.config.razorpayKeyId || '';
-  document.getElementById('profRzpKeySecret').value = state.config.razorpayKeySecret || '';
+  const rzpSecretInput = document.getElementById('profRzpKeySecret');
+  const rzpSecretStatus = document.getElementById('profRzpSecretStatus');
+  if (rzpSecretInput) {
+    rzpSecretInput.value = state.config.razorpayKeySecret || '';
+    rzpSecretInput.placeholder = state.config.hasRazorpaySecret
+      ? '•••••••••••••••• (Saved — leave blank to keep)'
+      : 'Paste Razorpay Key Secret';
+  }
+  if (rzpSecretStatus) {
+    if (state.config.hasRazorpaySecret) {
+      rzpSecretStatus.textContent = 'Secret key is saved (leave blank to keep existing secret, or paste a new one to update).';
+      rzpSecretStatus.style.color = '#15803d';
+    } else {
+      rzpSecretStatus.textContent = 'Required to activate Razorpay payment gate.';
+      rzpSecretStatus.style.color = '#64748b';
+    }
+  }
   document.getElementById('profUpiId').value = state.config.upiId || '';
   document.getElementById('profSupaUrl').value = '';
   document.getElementById('profSupaKey').value = '';
   togglePaymentFields(document.getElementById('profPaymentMode').value);
-  syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', activeShopName, state.currentAdmin?.mobileFeatures);
+  if (profFeaturePatchInFlight === 0) {
+    const activeFlags = state.currentAdmin?.mobileFeatures || state.session?.mobileFeatures || {};
+    syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', activeShopName, activeFlags);
+  }
   if (state.currentAdmin?.role === 'head_admin') {
     refreshSupabaseStatusChip();
     loadAccounts();
@@ -1126,7 +1429,14 @@ const FEATURE_LABELS = [
   ['smart_doc_enhancer', 'Magic B&W Enhancer'],
   ['multi_page_nup', 'Multi-Page N-up Saver'],
   ['custom_passport_count', 'Custom Passport Count (Admin)'],
+  ['invoice_download', 'View & Download Invoice'],
 ];
+
+let profFeaturePatchSeq = 0;
+let profFeaturePatchInFlight = 0;
+let adminFeaturePatchSeq = 0;
+let adminFeaturePatchInFlight = 0;
+let adminUserDetailSeq = 0;
 
 function isFeatureEnabledFlag(flags, key) {
   if (key === 'custom_passport_count') return flags?.[key] === true;
@@ -1159,7 +1469,7 @@ function readFeatureToggles(selector) {
 function renderMobilePreviewList(listElId, shopTitleId, shopName, flags = {}) {
   const titleEl = document.getElementById(shopTitleId);
   const listEl = document.getElementById(listElId);
-  if (titleEl) titleEl.textContent = shopName || 'StudyKart';
+  if (titleEl) titleEl.textContent = resolveDisplayShopName(shopName);
   if (!listEl) return;
   const activeItems = FEATURE_LABELS.filter(([key]) => isFeatureEnabledFlag(flags, key));
   listEl.innerHTML =
@@ -1180,40 +1490,135 @@ function syncFeatureTogglesUI(selector, listElId, shopTitleId, shopName, feature
 
 document.querySelectorAll('.prof-feature-toggle').forEach((el) => {
   el.addEventListener('change', async () => {
+    const prevFlags = { ...(state.currentAdmin?.mobileFeatures || state.session?.mobileFeatures || {}) };
     const flags = readFeatureToggles('.prof-feature-toggle');
-    renderMobilePreviewList(
-      'profMobilePreviewList',
-      'profPreviewShopName',
-      document.getElementById('profShopName').value.trim() || 'StudyKart',
-      flags
+    const shopName = resolveDisplayShopName(
+      document.getElementById('profShopName')?.value.trim() || state.currentAdmin?.shopName || state.config.shopName
     );
-    if (!state.authToken) return;
-    const res = await apiFetch('/api/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mobileFeatures: flags }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.account) {
-        state.currentAdmin = data.account;
-        sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+    renderMobilePreviewList('profMobilePreviewList', 'profPreviewShopName', shopName, flags);
+    syncDesktopPassportCustomUi(flags);
+    if (!state.authToken) {
+      syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', shopName, prevFlags);
+      showAppToast('Please sign in to save Mobile QR Controls.', true);
+      return;
+    }
+    const seq = ++profFeaturePatchSeq;
+    profFeaturePatchInFlight += 1;
+    try {
+      const res = await apiFetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobileFeatures: flags }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.account) {
+        throw new Error(data.error || 'Failed to save Mobile QR feature setting.');
       }
+      if (seq === profFeaturePatchSeq) {
+        state.currentAdmin = data.account;
+        if (state.session) {
+          state.session.mobileFeatures = data.account.mobileFeatures;
+          if (state.session.shop) state.session.shop.mobileFeatures = data.account.mobileFeatures;
+        }
+        localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+        syncFeatureTogglesUI(
+          '.prof-feature-toggle',
+          'profMobilePreviewList',
+          'profPreviewShopName',
+          resolveDisplayShopName(data.account.shopName),
+          data.account.mobileFeatures
+        );
+        if (state.editingUserId && state.editingUserId === data.account.id) {
+          state.editingUserAccount = data.account;
+          syncFeatureTogglesUI(
+            '.admin-feature-toggle',
+            'adminUserMobilePreviewList',
+            'adminUserPreviewShopName',
+            resolveDisplayShopName(data.account.shopName),
+            data.account.mobileFeatures
+          );
+        }
+        showAppToast('Mobile QR feature saved & synced.');
+      }
+    } catch (err) {
+      if (seq === profFeaturePatchSeq) {
+        syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', shopName, prevFlags);
+      }
+      showAppToast(err?.message || 'Failed to save Mobile QR feature setting.', true);
+    } finally {
+      profFeaturePatchInFlight = Math.max(0, profFeaturePatchInFlight - 1);
     }
   });
 });
 
 document.querySelectorAll('.admin-feature-toggle').forEach((el) => {
   el.addEventListener('change', async () => {
+    const targetUserId = state.editingUserId;
+    const prevFlags = { ...(state.editingUserAccount?.mobileFeatures || {}) };
     const flags = readFeatureToggles('.admin-feature-toggle');
-    renderMobilePreviewList(
-      'adminUserMobilePreviewList',
-      'adminUserPreviewShopName',
-      document.getElementById('editAccShopName').value.trim() || 'StudyKart',
-      flags
+    const shopName = resolveDisplayShopName(
+      document.getElementById('editAccShopName')?.value.trim() || state.editingUserAccount?.shopName || STUDYKART_BRAND_NAME
     );
-    if (state.editingUserId) {
-      await patchAdminUser({ mobileFeatures: flags }, 'Mobile QR features synced in real time.');
+    renderMobilePreviewList('adminUserMobilePreviewList', 'adminUserPreviewShopName', shopName, flags);
+    if (!targetUserId) return;
+    const seq = ++adminFeaturePatchSeq;
+    adminFeaturePatchInFlight += 1;
+    const fb = document.getElementById('userDetailSaveFeedback');
+    try {
+      const res = await apiFetch(`/api/admin/accounts/${encodeURIComponent(targetUserId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobileFeatures: flags }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.account) {
+        throw new Error(data.error || 'Failed to save Mobile QR feature setting.');
+      }
+      if (seq === adminFeaturePatchSeq && state.editingUserId === targetUserId) {
+        state.editingUserAccount = data.account;
+        syncFeatureTogglesUI(
+          '.admin-feature-toggle',
+          'adminUserMobilePreviewList',
+          'adminUserPreviewShopName',
+          resolveDisplayShopName(data.account.shopName),
+          data.account.mobileFeatures
+        );
+        if (data.account.id === state.currentAdmin?.id) {
+          state.currentAdmin = data.account;
+          if (state.session) {
+            state.session.mobileFeatures = data.account.mobileFeatures;
+            if (state.session.shop) state.session.shop.mobileFeatures = data.account.mobileFeatures;
+          }
+          localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+          syncFeatureTogglesUI(
+            '.prof-feature-toggle',
+            'profMobilePreviewList',
+            'profPreviewShopName',
+            resolveDisplayShopName(data.account.shopName),
+            data.account.mobileFeatures
+          );
+        }
+        if (fb) {
+          fb.style.display = 'block';
+          fb.style.background = '#dcfce7';
+          fb.style.color = '#15803d';
+          fb.textContent = 'Mobile QR features synced in real time.';
+        }
+        showAppToast('Mobile QR feature saved & synced.');
+      }
+    } catch (err) {
+      if (seq === adminFeaturePatchSeq && state.editingUserId === targetUserId) {
+        syncFeatureTogglesUI('.admin-feature-toggle', 'adminUserMobilePreviewList', 'adminUserPreviewShopName', shopName, prevFlags);
+      }
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = '#fee2e2';
+        fb.style.color = '#b91c1c';
+        fb.textContent = err?.message || 'Update failed.';
+      }
+      showAppToast(err?.message || 'Failed to save Mobile QR feature setting.', true);
+    } finally {
+      adminFeaturePatchInFlight = Math.max(0, adminFeaturePatchInFlight - 1);
     }
   });
 });
@@ -1223,6 +1628,7 @@ async function openAdminUserDetailView(userId) {
     navigateToRoute('/profile', { replace: true });
     return;
   }
+  const viewSeq = ++adminUserDetailSeq;
   state.editingUserId = userId;
   state.editingUserLogo = undefined;
   showDashboardTab('admin-user');
@@ -1230,14 +1636,21 @@ async function openAdminUserDetailView(userId) {
   if (fb) fb.style.display = 'none';
 
   const res = await apiFetch(`/api/admin/accounts/${encodeURIComponent(userId)}`);
+  if (viewSeq !== adminUserDetailSeq) return;
   if (!res.ok) {
     alert('Unable to load user details.');
     navigateToRoute('/profile');
     return;
   }
   const data = await res.json();
+  if (viewSeq !== adminUserDetailSeq) return;
   const acc = data.account;
-  document.getElementById('userDetailShopTitle').textContent = acc.shopName || 'StudyKart';
+  state.editingUserAccount = acc;
+  if (acc.id === state.currentAdmin?.id) {
+    state.currentAdmin = acc;
+    localStorage.setItem('sk_desk_user', JSON.stringify(acc));
+  }
+  document.getElementById('userDetailShopTitle').textContent = resolveDisplayShopName(acc.shopName);
   document.getElementById('userDetailSubtitle').textContent = `${acc.username} (${acc.role})`;
   const statusEl = document.getElementById('userDetailStatusTag');
   statusEl.textContent = acc.status;
@@ -1250,7 +1663,7 @@ async function openAdminUserDetailView(userId) {
 
   document.getElementById('editAccUser').value = acc.username || '';
   document.getElementById('editAccPassword').value = '';
-  document.getElementById('editAccShopName').value = acc.shopName || 'StudyKart';
+  document.getElementById('editAccShopName').value = resolveDisplayShopName(acc.shopName);
   document.getElementById('editAccValidDate').value = acc.validUntil ? acc.validUntil.slice(0, 10) : '';
   document.getElementById('editAccRateBw').value = Number(acc.rateBw ?? 2);
   document.getElementById('editAccRateColor').value = Number(acc.rateColor ?? 10);
@@ -1262,13 +1675,15 @@ async function openAdminUserDetailView(userId) {
     document.getElementById('editAccPaidAmount').value = Number(acc.paidAmountInr ?? 0);
   }
   document.getElementById('editAccCredits').value = Number(acc.creditsInr ?? 0);
-  syncFeatureTogglesUI(
-    '.admin-feature-toggle',
-    'adminUserMobilePreviewList',
-    'adminUserPreviewShopName',
-    acc.shopName || 'StudyKart',
-    acc.mobileFeatures
-  );
+  if (adminFeaturePatchInFlight === 0) {
+    syncFeatureTogglesUI(
+      '.admin-feature-toggle',
+      'adminUserMobilePreviewList',
+      'adminUserPreviewShopName',
+      resolveDisplayShopName(acc.shopName),
+      acc.mobileFeatures
+    );
+  }
 }
 
 document.getElementById('btnOpenProfile').addEventListener('click', () => {
@@ -1304,13 +1719,31 @@ async function patchAdminUser(payload, successMsg = 'Saved changes.') {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     fb.style.display = 'block';
     fb.style.background = '#fee2e2';
     fb.style.color = '#b91c1c';
     fb.textContent = data.error || 'Update failed.';
     return;
+  }
+  if (data.account) {
+    state.editingUserAccount = data.account;
+    if (data.account.id === state.currentAdmin?.id) {
+      state.currentAdmin = data.account;
+      localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+      if (state.session) {
+        state.session.mobileFeatures = data.account.mobileFeatures;
+        if (state.session.shop) state.session.shop.mobileFeatures = data.account.mobileFeatures;
+      }
+      syncFeatureTogglesUI(
+        '.prof-feature-toggle',
+        'profMobilePreviewList',
+        'profPreviewShopName',
+        resolveDisplayShopName(data.account.shopName),
+        data.account.mobileFeatures
+      );
+    }
   }
   await openAdminUserDetailView(state.editingUserId);
   const fb2 = document.getElementById('userDetailSaveFeedback');
@@ -1345,12 +1778,28 @@ document.getElementById('btnUserReactivate').addEventListener('click', () => pat
 document.getElementById('btnUserSuspend').addEventListener('click', () => patchAdminUser({ status: 'suspended' }, 'Account suspended.'));
 document.getElementById('btnUserBlock').addEventListener('click', () => patchAdminUser({ status: 'blocked' }, 'Account blocked.'));
 
-document.getElementById('btnUserDelete').addEventListener('click', async () => {
+document.getElementById('btnUserDelete').addEventListener('click', () => {
   if (!state.editingUserId) return;
-  if (!confirm('Delete this shop user account permanently?')) return;
+  const shopLabel = document.getElementById('editAccShopName')?.value.trim() || 'this shop';
+  const userLabel = document.getElementById('editAccUser')?.value.trim() || '';
+  const txtEl = document.getElementById('deleteUserConfirmText');
+  if (txtEl) {
+    txtEl.textContent = `Are you sure you want to permanently delete ${shopLabel}${userLabel ? ` (${userLabel})` : ''}? Its QR code and credentials will stop working immediately.`;
+  }
+  document.getElementById('deleteUserConfirmModal')?.classList.add('open');
+});
+
+document.getElementById('btnCancelDeleteUser')?.addEventListener('click', () => {
+  document.getElementById('deleteUserConfirmModal')?.classList.remove('open');
+});
+
+document.getElementById('btnConfirmDeleteUser')?.addEventListener('click', async () => {
+  document.getElementById('deleteUserConfirmModal')?.classList.remove('open');
+  if (!state.editingUserId) return;
   const res = await apiFetch(`/api/admin/accounts/${encodeURIComponent(state.editingUserId)}`, { method: 'DELETE' });
   const data = await res.json();
   if (!res.ok) return alert(data.error || 'Failed to delete user');
+  showAppToast('Shop user account deleted.');
   navigateToRoute('/profile');
 });
 
@@ -1360,7 +1809,7 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
   const rzpKeySecret = document.getElementById('profRzpKeySecret').value.trim();
   const upiId = document.getElementById('profUpiId').value.trim();
 
-  if (mode === 'razorpay' && (!rzpKeyId || !rzpKeySecret)) {
+  if (mode === 'razorpay' && (!rzpKeyId || (!rzpKeySecret && !state.config?.hasRazorpaySecret))) {
     alert('Please paste both Razorpay Key ID and Key Secret to activate Razorpay.');
     return;
   }
@@ -1369,11 +1818,12 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
     return;
   }
 
-  const nextShopName = document.getElementById('profShopName').value.trim() || 'StudyKart';
+  const nextShopName = resolveDisplayShopName(document.getElementById('profShopName').value.trim());
   const rateBw = Number(document.getElementById('profRateBw').value) || 0;
   const rateColor = Number(document.getElementById('profRateColor').value) || 0;
 
   if (state.authToken) {
+    const mobileFeatures = readFeatureToggles('.prof-feature-toggle');
     const profRes = await apiFetch('/api/profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -1382,14 +1832,23 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
         shopLogo: state.ownLogoDraft,
         rateBw,
         rateColor,
+        mobileFeatures,
       }),
     });
     if (profRes.ok) {
       const profData = await profRes.json();
       if (profData.account) {
-        sessionStorage.setItem('sk_desk_user', JSON.stringify(profData.account));
+        state.currentAdmin = profData.account;
+        localStorage.setItem('sk_desk_user', JSON.stringify(profData.account));
         applyDesktopRbac(profData.account);
+        if (state.session) {
+          state.session.mobileFeatures = profData.account.mobileFeatures;
+          if (state.session.shop) state.session.shop.mobileFeatures = profData.account.mobileFeatures;
+        }
       }
+    } else {
+      const errData = await profRes.json().catch(() => ({}));
+      showAppToast(errData.error || 'Failed to save profile settings.', true);
     }
   }
 
@@ -1407,7 +1866,7 @@ document.getElementById('btnSaveProfile').addEventListener('click', async () => 
     ratePassport12: Number(document.getElementById('profRatePass12').value) || 0,
     paymentMode: mode,
     razorpayKeyId: rzpKeyId,
-    razorpayKeySecret: rzpKeySecret,
+    ...(rzpKeySecret ? { razorpayKeySecret: rzpKeySecret } : {}),
     upiId: upiId,
     connectionMode: document.getElementById('connectionModeSelect').value,
     bwPrinter: document.getElementById('bwPrinterSelect').value,
@@ -1437,8 +1896,15 @@ async function loadSession() {
   if (!res.ok) return;
   const data = await res.json();
   state.session = data;
-  if (data.config) {
+  if (data.config && configPatchInFlight === 0) {
     state.config = { ...state.config, ...data.config };
+  }
+  if (data.mobileFeatures && state.currentAdmin && profFeaturePatchInFlight === 0) {
+    state.currentAdmin.mobileFeatures = {
+      ...(state.currentAdmin.mobileFeatures || {}),
+      ...data.mobileFeatures,
+    };
+    localStorage.setItem('sk_desk_user', JSON.stringify(state.currentAdmin));
   }
   document.getElementById('qrImage').src = data.qrDataUrl;
   document.getElementById('uploadUrlText').textContent = data.uploadUrl;
@@ -1447,7 +1913,9 @@ async function loadSession() {
   const profUrl = document.getElementById('profQrUrlText');
   if (profQr) profQr.src = data.qrDataUrl;
   if (profUrl) profUrl.textContent = data.uploadUrl;
-  applyConfigToControls();
+  if (configPatchInFlight === 0) {
+    applyConfigToControls();
+  }
   applyShopIdentityUI(state.currentAdmin || data.shop);
 
   if (!state.config.setupCompleted) {
@@ -1485,7 +1953,7 @@ document.getElementById('btnConfirmResetQr').addEventListener('click', async () 
   state.session = { ...state.session, token: data.token, uploadUrl: data.uploadUrl, qrDataUrl: data.qrDataUrl };
   if (data.account) {
     state.currentAdmin = data.account;
-    sessionStorage.setItem('sk_desk_user', JSON.stringify(data.account));
+    localStorage.setItem('sk_desk_user', JSON.stringify(data.account));
   }
   document.getElementById('qrImage').src = data.qrDataUrl;
   document.getElementById('uploadUrlText').textContent = data.uploadUrl;
@@ -1508,13 +1976,28 @@ document.getElementById('btnCopyUrl').addEventListener('click', async () => {
   setTimeout(() => (btn.textContent = 'Copy URL'), 1200);
 });
 
+function loadPosterImage(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+    if (img.complete && img.naturalWidth > 0) resolve(img);
+  });
+}
+
 document.getElementById('btnDownloadQrPoster').addEventListener('click', async () => {
   const qrSrc = document.getElementById('qrImage').src;
   if (!qrSrc || !state.session) return;
 
-  const qrImg = new Image();
-  qrImg.src = qrSrc;
-  await new Promise((res) => (qrImg.onload = res));
+  const qrImg = await loadPosterImage(qrSrc);
+  if (!qrImg) return showAppToast('QR image is still loading. Please try again.', true);
+
+  const customLogo = state.currentAdmin?.shopLogo || state.session?.shop?.shopLogo || '';
+  let logoImg = customLogo && /^data:image\//i.test(customLogo) ? await loadPosterImage(customLogo) : null;
+  if (!logoImg) logoImg = await loadPosterImage('/assets/logo.png');
+  if (!logoImg) logoImg = await loadPosterImage('/assets/logo.svg');
 
   const c = document.createElement('canvas');
   c.width = 1200;
@@ -1526,56 +2009,81 @@ document.getElementById('btnDownloadQrPoster').addEventListener('click', async (
   ctx.fillRect(0, 0, c.width, c.height);
 
   // Header gradient
-  const grad = ctx.createLinearGradient(0, 0, 1200, 340);
+  const grad = ctx.createLinearGradient(0, 0, 1200, 380);
   grad.addColorStop(0, '#0f172a');
   grad.addColorStop(1, '#1e3a8a');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1200, 340);
+  ctx.fillRect(0, 0, 1200, 380);
 
-  // Shop / Website Name
-  const shopName = state.config.shopName || 'Study Card Print';
+  // Shop / Brand Identity
+  const shopName = resolveDisplayShopName(state.currentAdmin?.shopName || state.config.shopName);
   const tagline = state.config.qrTagline || 'Scan & Print Instantly • Fast, Private & Auto-Deleted';
 
+  // Crisp Brand Logo Badge in Header
+  if (logoImg) {
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(536, 36, 128, 128, 28);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(542, 42, 116, 116, 24);
+    ctx.clip();
+    ctx.drawImage(logoImg, 542, 42, 116, 116);
+    ctx.restore();
+  }
+
   ctx.fillStyle = '#93c5fd';
-  ctx.font = '700 32px Segoe UI, sans-serif';
+  ctx.font = '700 28px Segoe UI, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('WI-FI SELF-SERVICE PRINT COUNTER', 600, 110);
+  ctx.fillText('WI-FI SELF-SERVICE PRINT COUNTER', 600, 206, 1080);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 68px Segoe UI, sans-serif';
-  ctx.fillText(shopName, 600, 210);
+  ctx.font = '800 62px Segoe UI, sans-serif';
+  ctx.fillText(shopName, 600, 282, 1080);
 
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '600 30px Segoe UI, sans-serif';
-  ctx.fillText('Zero Cables  •  No App Install  •  Auto-Deleted', 600, 275);
+  ctx.font = '600 28px Segoe UI, sans-serif';
+  ctx.fillText(
+    shopName === STUDYKART_BRAND_NAME
+      ? 'Zero Cables  •  No App Install  •  Auto-Deleted'
+      : `Powered by ${STUDYKART_BRAND_NAME}  •  Zero Cables  •  Auto-Deleted`,
+    600,
+    338,
+    1080
+  );
 
   // White QR Card
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.roundRect(190, 410, 820, 820, 36);
+  ctx.roundRect(190, 430, 820, 820, 36);
   ctx.fill();
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  ctx.drawImage(qrImg, 250, 470, 700, 700);
+  ctx.drawImage(qrImg, 250, 490, 700, 700);
 
-  // Lovely Bottom Message
+  // Bottom Message & Brand Footer
   ctx.fillStyle = '#0f172a';
-  ctx.font = '800 54px Segoe UI, sans-serif';
-  ctx.fillText('Scan & Print', 600, 1320);
+  ctx.font = '800 52px Segoe UI, sans-serif';
+  ctx.fillText('Scan & Print', 600, 1332, 1080);
 
-  ctx.fillStyle = '#2563eb';
-  ctx.font = '700 32px Segoe UI, sans-serif';
-  ctx.fillText(tagline, 600, 1385);
+  ctx.fillStyle = '#0284c7';
+  ctx.font = '700 30px Segoe UI, sans-serif';
+  ctx.fillText(tagline, 600, 1392, 1080);
 
   ctx.fillStyle = '#475569';
   ctx.font = '600 26px Segoe UI, sans-serif';
-  ctx.fillText('1. Connect to Shop Wi-Fi   2. Scan QR   3. Upload & Print', 600, 1460);
+  ctx.fillText('1. Connect to Shop Wi-Fi   2. Scan QR   3. Upload & Print', 600, 1456, 1080);
 
   ctx.fillStyle = '#64748b';
-  ctx.font = '500 24px Consolas, monospace';
-  ctx.fillText(state.session.uploadUrl, 600, 1525);
+  ctx.font = '500 22px Consolas, monospace';
+  ctx.fillText(state.session.uploadUrl, 600, 1510, 1080);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 24px Segoe UI, sans-serif';
+  ctx.fillText(STUDYKART_BRAND_NAME, 600, 1560, 1080);
 
   const link = document.createElement('a');
   link.download = `${shopName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-qr-standee.png`;
@@ -1626,7 +2134,7 @@ async function loadPrinters() {
   }
   state.printers = printers || [];
 
-  if (!state.authToken && window.electronAPI?.getConfig) {
+  if (!state.authToken && window.electronAPI?.getConfig && configPatchInFlight === 0) {
     state.config = await window.electronAPI.getConfig();
   }
 
@@ -1659,8 +2167,8 @@ async function loadPrinters() {
     }
   }
 
-  if (bwSel) bwSel.value = state.config.bwPrinter || '';
-  if (colSel) colSel.value = state.config.colorPrinter || '';
+  if (bwSel && document.activeElement !== bwSel) bwSel.value = state.config.bwPrinter || '';
+  if (colSel && document.activeElement !== colSel) colSel.value = state.config.colorPrinter || '';
 
   const usbPrinters = state.printers.filter((p) => p.kind === 'usb');
   const lanPrinters = state.printers.filter((p) => p.kind === 'lan');
@@ -1747,8 +2255,8 @@ function renderQueue() {
         : job.status === 'rejected'
         ? '<span class="tag tag-rejected">Rejected &amp; Purged</span>'
         : job.status === 'error'
-        ? `<span class="tag tag-rejected" title="${job.errorMessage || ''}">Print Failed: ${job.errorMessage || 'Hardware Error'}</span>`
-        : `<span class="tag">${job.status.toUpperCase()}</span>`;
+        ? `<span class="tag tag-rejected" title="${escapeHtml(job.errorMessage || '')}">Print Failed: ${escapeHtml(job.errorMessage || 'Hardware Error')}</span>`
+        : `<span class="tag">${escapeHtml(job.status.toUpperCase())}</span>`;
 
     const paidTag =
       job.paymentStatus === 'paid'
@@ -1757,22 +2265,22 @@ function renderQueue() {
 
     const inlineControls = job.previewUrl
       ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center;">
-          <select class="job-opt" data-field="colorMode" data-id="${job.id}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+          <select class="job-opt" data-field="colorMode" data-id="${escapeHtml(job.id)}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
             <option value="bw" ${job.colorMode === 'bw' ? 'selected' : ''}>B&amp;W</option>
             <option value="color" ${job.colorMode === 'color' ? 'selected' : ''}>Color</option>
           </select>
-          <select class="job-opt" data-field="paperSize" data-id="${job.id}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+          <select class="job-opt" data-field="paperSize" data-id="${escapeHtml(job.id)}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
             <option value="A4" ${job.paperSize === 'A4' ? 'selected' : ''}>A4</option>
             <option value="4x6" ${job.paperSize === '4x6' ? 'selected' : ''}>4x6</option>
             <option value="Letter" ${job.paperSize === 'Letter' ? 'selected' : ''}>Letter</option>
             <option value="Legal" ${job.paperSize === 'Legal' ? 'selected' : ''}>Legal</option>
             <option value="A5" ${job.paperSize === 'A5' ? 'selected' : ''}>A5</option>
           </select>
-          <select class="job-opt" data-field="orientation" data-id="${job.id}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+          <select class="job-opt" data-field="orientation" data-id="${escapeHtml(job.id)}" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
             <option value="portrait" ${job.orientation !== 'landscape' ? 'selected' : ''}>Portrait</option>
             <option value="landscape" ${job.orientation === 'landscape' ? 'selected' : ''}>Landscape</option>
           </select>
-          <select class="job-opt" data-field="pageMarginMm" data-id="${job.id}" title="Print Page Margin" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+          <select class="job-opt" data-field="pageMarginMm" data-id="${escapeHtml(job.id)}" title="Print Page Margin" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
             <option value="0" ${Number(job.pageMarginMm || 0) === 0 ? 'selected' : ''}>No Margin (Nano)</option>
             <option value="4" ${Number(job.pageMarginMm || 0) === 4 ? 'selected' : ''}>4mm Slim</option>
             <option value="8" ${Number(job.pageMarginMm || 0) === 8 ? 'selected' : ''}>8mm Std</option>
@@ -1780,7 +2288,7 @@ function renderQueue() {
           </select>
           <label style="font-size:12px; color:#475569; display:inline-flex; align-items:center; gap:4px;">
             Qty:
-            <input type="number" class="job-opt" data-field="copies" data-id="${job.id}" min="1" max="99" value="${job.copies}" style="width:52px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;" />
+            <input type="number" class="job-opt" data-field="copies" data-id="${escapeHtml(job.id)}" min="1" max="99" value="${Number(job.copies) || 1}" style="width:52px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;" />
           </label>
         </div>`
       : '';
@@ -1789,39 +2297,39 @@ function renderQueue() {
       <div class="job-main">
         <div class="job-thumb">${thumbHtml}</div>
         <div class="job-meta">
-          <h4 title="${job.originalName}">${job.originalName}</h4>
+          <h4 title="${escapeHtml(job.originalName)}">${escapeHtml(job.originalName)}</h4>
           <div class="job-tags">
             ${fifoTag}
-            <span class="tag mono">${job.id}</span>
+            <span class="tag mono">${escapeHtml(job.id)}</span>
             <span class="tag ${job.colorMode === 'color' ? 'tag-color' : 'tag-bw'}">
               ${job.colorMode === 'color' ? 'Color' : 'B&W'}
             </span>
             <span class="tag">${job.duplex ? 'Double-Sided' : 'Single-Sided'}</span>
-            <span class="tag">${job.copies} ${job.copies > 1 ? 'copies' : 'copy'}</span>
-            <span class="tag">${job.paperSize}</span>
+            <span class="tag">${Number(job.copies) || 1} ${job.copies > 1 ? 'copies' : 'copy'}</span>
+            <span class="tag">${escapeHtml(job.paperSize)}</span>
             <span class="tag">${job.orientation === 'landscape' ? 'Landscape' : 'Portrait'}</span>
-            ${job.pageRange && job.pageRange !== 'all' ? `<span class="tag">Pages: ${job.pageRange}</span>` : ''}
+            ${job.pageRange && job.pageRange !== 'all' ? `<span class="tag">Pages: ${escapeHtml(job.pageRange)}</span>` : ''}
             <span class="tag">${formatBytes(job.sizeBytes)}</span>
-            <span class="tag">${job.customerName}</span>
+            <span class="tag">${escapeHtml(job.customerName)}</span>
             ${paidTag}
             ${statusTag}
           </div>
           ${inlineControls}
         </div>
       </div>
-      <div class="btn-row">
+      <div class="btn-row job-actions">
         ${
           job.previewUrl
-            ? `<button class="btn" data-action="preview" data-id="${job.id}">Preview</button>
+            ? `<button class="btn" data-action="preview" data-id="${escapeHtml(job.id)}">Preview</button>
                ${
                  job.status === 'awaiting_payment'
-                   ? `<button class="btn btn-success" data-action="mark-paid" data-id="${job.id}">Paid &amp; Print</button>`
-                   : `<button class="btn btn-primary" data-action="print" data-id="${job.id}">${
+                   ? `<button class="btn btn-success" data-action="mark-paid" data-id="${escapeHtml(job.id)}">Paid &amp; Print</button>`
+                   : `<button class="btn btn-primary" data-action="print" data-id="${escapeHtml(job.id)}">${
                        job.status === 'printing' ? 'Retry Print' : 'Print'
                      }</button>`
                }
-               <button class="btn btn-danger" data-action="reject" data-id="${job.id}">Reject</button>`
-            : `<button class="btn" data-action="remove" data-id="${job.id}">Clear</button>`
+               <button class="btn btn-danger" data-action="reject" data-id="${escapeHtml(job.id)}">Reject</button>`
+            : `<button class="btn" data-action="remove" data-id="${escapeHtml(job.id)}">Clear</button>`
         }
       </div>
     `;
@@ -1890,11 +2398,13 @@ async function handleJobAction(action, id) {
       });
     } else {
       window.open(`/api/jobs/${job.id}/print-view`, '_blank');
-      await apiFetch(`/api/jobs/${id}/status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'printed' }),
-      });
+      setTimeout(() => {
+        apiFetch(`/api/jobs/${id}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'printed' }),
+        }).catch(() => {});
+      }, 3500);
     }
   } else if (action === 'reject') {
     await apiFetch(`/api/jobs/${id}/status`, {
@@ -2011,6 +2521,7 @@ function reconnectEvents() {
   });
   events.addEventListener('config_updated', (e) => {
     try {
+      if (configPatchInFlight > 0) return;
       const cfg = JSON.parse(e.data || '{}');
       state.config = { ...(state.config || {}), ...cfg };
       applyConfigToControls();
@@ -2037,11 +2548,126 @@ function reconnectEvents() {
     try {
       const payload = JSON.parse(e.data || '{}');
       const flags = payload.mobileFeatures || {};
-      if (!state.currentAdmin?.shopQrToken || !payload.token || payload.token === state.currentAdmin.shopQrToken) {
+      const isOwnUpdate =
+        (payload.accountId && state.currentAdmin?.id && payload.accountId === state.currentAdmin.id) ||
+        (!payload.accountId && (!state.currentAdmin?.shopQrToken || !payload.token || payload.token === state.currentAdmin.shopQrToken));
+      if (isOwnUpdate && profFeaturePatchInFlight === 0) {
         if (state.currentAdmin) {
           state.currentAdmin.mobileFeatures = flags;
+          localStorage.setItem('sk_desk_user', JSON.stringify(state.currentAdmin));
         }
-        syncFeatureTogglesUI('.prof-feature-toggle', 'profMobilePreviewList', 'profPreviewShopName', state.currentAdmin?.shopName || 'StudyKart', flags);
+        if (state.session) {
+          state.session.mobileFeatures = flags;
+          if (state.session.shop) state.session.shop.mobileFeatures = flags;
+        }
+        if (document.getElementById('profTabMobile')) {
+          syncFeatureTogglesUI(
+            '.prof-feature-toggle',
+            'profMobilePreviewList',
+            'profPreviewShopName',
+            resolveDisplayShopName(state.currentAdmin?.shopName || state.config.shopName),
+            flags
+          );
+        }
+      }
+      if (
+        state.editingUserId &&
+        payload.accountId === state.editingUserId &&
+        adminFeaturePatchInFlight === 0 &&
+        document.getElementById('tab-admin-user')?.classList.contains('active')
+      ) {
+        if (state.editingUserAccount) state.editingUserAccount.mobileFeatures = flags;
+        syncFeatureTogglesUI(
+          '.admin-feature-toggle',
+          'adminUserMobilePreviewList',
+          'adminUserPreviewShopName',
+          resolveDisplayShopName(document.getElementById('editAccShopName')?.value.trim() || state.editingUserAccount?.shopName),
+          flags
+        );
+      }
+    } catch {}
+  });
+  events.addEventListener('account_updated', (e) => {
+    try {
+      const payload = JSON.parse(e.data || '{}');
+      const acc = payload.account || payload;
+      if (!acc?.id) return;
+      const activeId = getActiveAuthAccountId();
+      if ((activeId && acc.id === activeId) || (state.currentAdmin?.username && acc.username === state.currentAdmin.username)) {
+        applyLiveAccountUpdate(acc, { reloadSession: true });
+      }
+      if (state.currentAdmin?.role === 'head_admin') {
+        if (document.getElementById('profTabAccounts')?.classList.contains('active')) {
+          loadAccounts();
+        }
+        if (document.getElementById('tab-admin-dashboard')?.classList.contains('active')) {
+          openAdminDashboardView();
+        }
+        if (
+          state.editingUserId &&
+          acc.id === state.editingUserId &&
+          adminFeaturePatchInFlight === 0 &&
+          document.getElementById('tab-admin-user')?.classList.contains('active')
+        ) {
+          state.editingUserAccount = acc;
+        }
+      }
+    } catch {}
+  });
+  events.addEventListener('qr_token_rotated', (e) => {
+    try {
+      const payload = JSON.parse(e.data || '{}');
+      const activeId = getActiveAuthAccountId();
+      const isOwn =
+        (payload.accountId && activeId && payload.accountId === activeId) ||
+        (payload.username && state.currentAdmin?.username && payload.username === state.currentAdmin.username);
+      if (isOwn) {
+        if (payload.account) {
+          applyLiveAccountUpdate(payload.account, { reloadSession: true });
+        } else {
+          if (payload.token && state.currentAdmin) {
+            state.currentAdmin.shopQrToken = payload.token;
+            localStorage.setItem('sk_desk_user', JSON.stringify(state.currentAdmin));
+          }
+          loadSession().catch(() => {});
+          showAppToast('Shop QR Code was updated by Head Admin.');
+        }
+      }
+      if (
+        state.currentAdmin?.role === 'head_admin' &&
+        state.editingUserId &&
+        payload.accountId === state.editingUserId &&
+        document.getElementById('tab-admin-user')?.classList.contains('active')
+      ) {
+        openAdminUserDetailView(state.editingUserId);
+      }
+    } catch {}
+  });
+  events.addEventListener('session_rotated', () => {
+    if (state.authToken) {
+      loadSession().catch(() => {});
+    }
+  });
+  events.addEventListener('account_deleted', (e) => {
+    try {
+      const payload = JSON.parse(e.data || '{}');
+      const activeId = getActiveAuthAccountId();
+      const isOwn =
+        (payload.accountId && activeId && payload.accountId === activeId) ||
+        (payload.username && state.currentAdmin?.username && payload.username === state.currentAdmin.username);
+      if (isOwn) {
+        forceAccountLogout('Your account has been removed by Head Admin.');
+      }
+      if (state.currentAdmin?.role === 'head_admin') {
+        if (document.getElementById('profTabAccounts')?.classList.contains('active')) {
+          loadAccounts();
+        }
+        if (document.getElementById('tab-admin-dashboard')?.classList.contains('active')) {
+          openAdminDashboardView();
+        }
+        if (state.editingUserId && payload.accountId === state.editingUserId) {
+          navigateToRoute('/profile');
+        }
       }
     } catch {}
   });
@@ -2319,7 +2945,7 @@ document.getElementById('btnIdSendQueue').addEventListener('click', () => {
   const copies = document.getElementById('idCopies').value;
   const colorMode = document.getElementById('idColorMode').value;
   document.getElementById('idCanvas').toBlob((blob) => {
-    if (blob) sendBlobToQueue(blob, 'id-card-a4.png', colorMode, 'A4', copies);
+    if (blob) sendBlobToQueue(blob, 'id-card-a4.png', colorMode, 'A4', copies, { toolType: 'idcard' });
   }, 'image/png');
 });
 
@@ -2378,6 +3004,8 @@ function renderPassportCanvas() {
   const { count } = getDesktopPassportCountInfo();
   const drawBorder = document.getElementById('passBorderCheck').checked;
   const isBw = document.getElementById('passColorMode').value === 'bw';
+  const sendPassBtn = document.getElementById('btnPassSendQueue');
+  if (sendPassBtn) sendPassBtn.textContent = `Send to Print Queue (${isBw ? 'B&W' : 'Color'})`;
 
   if (sheet === 'A4') {
     canvas.width = 1240;
@@ -2529,7 +3157,7 @@ document.getElementById('pdfImagesInput').addEventListener('change', (e) => {
       <div class="job-main">
         <div class="job-thumb"><span>#${idx + 1}</span></div>
         <div class="job-meta">
-          <h4>${file.name}</h4>
+          <h4>${escapeHtml(file.name)}</h4>
           <div class="job-tags"><span class="tag">${formatBytes(file.size)}</span></div>
         </div>
       </div>
@@ -2561,9 +3189,17 @@ async function buildCompressedPdfBytes() {
     const jpgBytes = await fetch(jpgDataUrl).then((r) => r.arrayBuffer());
     const embedded = await pdfDoc.embedJpg(jpgBytes);
 
+    const paperDimMap = {
+      A4: [595.28, 841.89],
+      Letter: [612, 792],
+      Legal: [612, 1008],
+      A5: [419.53, 595.28],
+    };
+    const selectedPaper = document.getElementById('pdfPaperSize')?.value || 'A4';
+    const [baseW, baseH] = paperDimMap[selectedPaper] || paperDimMap.A4;
     const isLand = document.getElementById('pdfOrientation')?.value === 'landscape';
-    const pgW = isLand ? 841.89 : 595.28;
-    const pgH = isLand ? 595.28 : 841.89;
+    const pgW = isLand ? baseH : baseW;
+    const pgH = isLand ? baseW : baseH;
     const page = pdfDoc.addPage([pgW, pgH]);
     const marginMm = Math.max(0, Math.min(20, parseFloat(document.getElementById('pdfMarginMm')?.value || '0')));
     const margin = (marginMm / 25.4) * 72;
@@ -2587,10 +3223,12 @@ document.getElementById('btnMakePdf').addEventListener('click', async () => {
   const pdfBytes = await buildCompressedPdfBytes();
   if (!pdfBytes) return;
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `study-card-print-${Date.now()}.pdf`;
+  link.href = blobUrl;
+  link.download = `studykart-print-qr-${Date.now()}.pdf`;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
 });
 
 document.getElementById('btnSendPdfQueue').addEventListener('click', async () => {
@@ -2602,7 +3240,11 @@ document.getElementById('btnSendPdfQueue').addEventListener('click', async () =>
   const orientation = document.getElementById('pdfOrientation')?.value || 'portrait';
   const pageMarginMm = document.getElementById('pdfMarginMm')?.value || '0';
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies, { pageMarginMm, orientation });
+  await sendBlobToQueue(blob, `merged-${Date.now()}.pdf`, colorMode, paperSize, copies, {
+    toolType: 'imgpdf',
+    pageMarginMm,
+    orientation,
+  });
 });
 
 // --- Terminal Heartbeat, Global Broadcasts & Support Chat ---
@@ -2622,7 +3264,7 @@ async function sendTerminalHeartbeat() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       terminalId: getOrCreateTerminalId(),
-      appVersion: '1.0.0',
+      appVersion: state.config?.appVersion?.currentVersion || '1.0.0',
     }),
   });
 }
@@ -2908,6 +3550,13 @@ document.getElementById('btnSendUserChatReply')?.addEventListener('click', async
   }
 });
 
+document.getElementById('userChatReplyInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    document.getElementById('btnSendUserChatReply')?.click();
+  }
+});
+
 document.getElementById('btnUserConfirmResolved')?.addEventListener('click', async () => {
   if (!state.activeUserTicketId) return;
   const res = await apiFetch(`/api/support/tickets/${encodeURIComponent(state.activeUserTicketId)}/status`, {
@@ -3034,6 +3683,13 @@ document.getElementById('btnSendAdminChatReply')?.addEventListener('click', asyn
   }
 });
 
+document.getElementById('adminChatReplyInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    document.getElementById('btnSendAdminChatReply')?.click();
+  }
+});
+
 document.getElementById('btnAdminRequestReconfirm')?.addEventListener('click', async () => {
   if (!state.adminActiveTicketId) return;
   const res = await apiFetch(`/api/support/tickets/${encodeURIComponent(state.adminActiveTicketId)}/status`, {
@@ -3056,7 +3712,7 @@ const DEFAULT_THEME = {
   showHeaderLogo: true,
   showHeaderSubtitle: true,
   showPrinterPill: true,
-  loaderLabel: 'Loading StudyKart...',
+  loaderLabel: STUDYKART_BRAND_NAME,
 };
 
 function readThemeControllerValues() {
@@ -3103,7 +3759,11 @@ function applyThemeConfig(theme = {}) {
   const printerPill = document.getElementById('printerStatusPill');
   if (printerPill) printerPill.style.display = t.showPrinterPill ? 'inline-flex' : 'none';
   const loaderEl = document.getElementById('deskLoginLoaderLabel');
-  if (loaderEl) loaderEl.textContent = t.loaderLabel || 'StudyKart';
+  const resolvedLoaderLabel =
+    !t.loaderLabel || t.loaderLabel === 'Loading StudyKart...' || t.loaderLabel === 'StudyKart'
+      ? STUDYKART_BRAND_NAME
+      : t.loaderLabel;
+  if (loaderEl) loaderEl.textContent = resolvedLoaderLabel;
 
   // Sync Theme Controller form controls cleanly (without fighting active user input)
   if (document.getElementById('themeCanvasBg') && document.activeElement?.id !== 'themeCanvasBg') document.getElementById('themeCanvasBg').value = t.canvasBg;
@@ -3122,7 +3782,7 @@ function applyThemeConfig(theme = {}) {
     document.getElementById('themeCardRadiusVal').textContent = `${t.cardRadiusPx}px`;
   }
   if (document.getElementById('themeFontFamily')) document.getElementById('themeFontFamily').value = t.fontFamily;
-  if (document.getElementById('themeLoaderLabel') && document.activeElement?.id !== 'themeLoaderLabel') document.getElementById('themeLoaderLabel').value = t.loaderLabel;
+  if (document.getElementById('themeLoaderLabel') && document.activeElement?.id !== 'themeLoaderLabel') document.getElementById('themeLoaderLabel').value = resolvedLoaderLabel;
   if (document.getElementById('themeShowPrinterPill')) document.getElementById('themeShowPrinterPill').checked = t.showPrinterPill;
 }
 
@@ -3360,7 +4020,7 @@ document.getElementById('btnCloseShortcuts')?.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (!e.altKey || !state.currentAdmin) return;
+  if (isAccountSuspendedLocked() || !e.altKey || !state.currentAdmin) return;
   const k = e.key.toLowerCase();
   if (k === 'k') { e.preventDefault(); openShortcutsModal(); }
   else if (k === '1') { e.preventDefault(); navigateToRoute('/'); }
@@ -3496,7 +4156,7 @@ async function openAdminDashboardView() {
         const tr = document.createElement('tr');
         const stCls = reqItem.status === 'approved' ? 'tag-printed' : reqItem.status === 'rejected' ? 'tag-rejected' : 'tag-warning';
         tr.innerHTML = `
-          <td><strong>${escapeHtml(reqItem.shopName || 'StudyKart')}</strong><div style="font-size:11px; color:#64748b;">${escapeHtml(reqItem.username)}</div></td>
+          <td><strong>${escapeHtml(resolveDisplayShopName(reqItem.shopName))}</strong><div style="font-size:11px; color:#64748b;">${escapeHtml(reqItem.username)}</div></td>
           <td class="mono">&#8377;${reqItem.amountInr || 499}</td>
           <td class="mono">${escapeHtml(reqItem.utrRef || '-')}</td>
           <td style="font-size:11px; color:#64748b;">${new Date(reqItem.createdAt).toLocaleString()}</td>
@@ -3610,17 +4270,66 @@ document.getElementById('btnDashCreateUser')?.addEventListener('click', () => {
 });
 
 // --- Init (Strictly Verify Live Account Validity Before Unlocking Workspace) ---
+let profileSyncInFlight = false;
+async function syncLiveAccountProfile() {
+  if (!state.authToken || profileSyncInFlight || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return;
+  }
+  profileSyncInFlight = true;
+  try {
+    const res = await apiFetch('/api/profile');
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    const acc = data?.account;
+    if (!acc) return;
+    if (
+      isAccountSuspendedLocked() ||
+      acc.status !== 'active' ||
+      (acc.validUntil && new Date(acc.validUntil).getTime() <= Date.now()) ||
+      JSON.stringify(state.currentAdmin || {}) !== JSON.stringify(acc)
+    ) {
+      await applyLiveAccountUpdate(acc, { reloadSession: true });
+    }
+  } catch {
+    // Keep persistent login intact on transient offline / network errors
+  } finally {
+    profileSyncInFlight = false;
+  }
+}
+
 (async () => {
   try {
-    state.authToken = sessionStorage.getItem('sk_auth_token') || '';
-    const savedUser = sessionStorage.getItem('sk_desk_user');
-    if (savedUser && state.authToken) {
-      const profRes = await apiFetch('/api/profile');
-      if (profRes.ok) {
-        const profData = await profRes.json();
-        if (profData?.account && new Date(profData.account.validUntil).getTime() > Date.now() && profData.account.status === 'active') {
-          sessionStorage.setItem('sk_desk_user', JSON.stringify(profData.account));
-          applyDesktopRbac(profData.account);
+    state.authToken = localStorage.getItem('sk_auth_token') || sessionStorage.getItem('sk_auth_token') || '';
+    if (state.authToken) {
+      localStorage.setItem('sk_auth_token', state.authToken);
+      try {
+        const profRes = await apiFetch('/api/profile');
+        if (profRes.ok) {
+          const profData = await profRes.json();
+          const acc = profData?.account;
+          if (acc) {
+            if (acc.status !== 'active') {
+              showAccountSuspendedLock(SUSPENDED_LOCK_MSG);
+            } else if (new Date(acc.validUntil).getTime() <= Date.now()) {
+              forceAccountLogout('Account premium has expired. Please sign in to renew your subscription.', { isExpired: true });
+            } else {
+              hideAccountSuspendedLock();
+              localStorage.setItem('sk_desk_user', JSON.stringify(acc));
+              applyDesktopRbac(acc);
+              document.getElementById('desktopLoginGate').classList.remove('open');
+            }
+          }
+        } else if (profRes.status >= 500) {
+          const cachedUser = JSON.parse(localStorage.getItem('sk_desk_user') || 'null');
+          if (cachedUser && cachedUser.status === 'active') {
+            applyDesktopRbac(cachedUser);
+            document.getElementById('desktopLoginGate').classList.remove('open');
+          }
+        }
+      } catch {
+        const cachedUser = JSON.parse(localStorage.getItem('sk_desk_user') || 'null');
+        if (cachedUser && cachedUser.status === 'active') {
+          applyDesktopRbac(cachedUser);
           document.getElementById('desktopLoginGate').classList.remove('open');
         }
       }
@@ -3645,6 +4354,9 @@ document.getElementById('btnDashCreateUser')?.addEventListener('click', () => {
   renderIdCardCanvas();
   renderPassportCanvas();
   setInterval(loadPrinters, 6000);
+  setInterval(() => {
+    syncLiveAccountProfile().catch(() => {});
+  }, 10000);
   setInterval(() => {
     if (state.authToken) sendTerminalHeartbeat().catch(() => {});
   }, 30000);

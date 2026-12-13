@@ -85,6 +85,15 @@ function restoreFiles(relPaths) {
 }
 
 async function hardenAndBuild() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const productName = pkg.build?.productName || 'StudyKart Print QR';
+  const version = pkg.version || '1.0.0';
+  for (const requiredAsset of ['public/logo.svg', 'public/logo.png', 'build/icon.ico']) {
+    if (!fs.existsSync(path.join(ROOT, requiredAsset))) {
+      throw new Error(`Missing required branding asset: ${requiredAsset}`);
+    }
+  }
+
   const allTargets = [...JS_TARGETS, ...EXTRA_TARGETS];
   backupFiles(allTargets);
   prepareRuntimeEnvForInstaller();
@@ -153,7 +162,18 @@ async function hardenAndBuild() {
       stdio: 'inherit',
       env: builderEnv,
     });
-    console.log('[harden-build] Production build complete!');
+
+    const expectedOutputs = [
+      path.join(ROOT, 'dist', 'win-unpacked', `${productName}.exe`),
+      path.join(ROOT, 'dist', `${productName} ${version}.exe`),
+      path.join(ROOT, 'dist', `${productName} Setup ${version}.exe`),
+    ];
+    for (const outFile of expectedOutputs) {
+      if (!fs.existsSync(outFile)) {
+        throw new Error(`Expected build artifact not found: ${outFile}`);
+      }
+    }
+    console.log('[harden-build] Production build complete:', expectedOutputs.map((p) => path.relative(ROOT, p)).join(', '));
   } finally {
     restoreFiles(allTargets);
     console.log('[harden-build] Restored clean development workspace files.');

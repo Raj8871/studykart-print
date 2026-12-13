@@ -27,17 +27,24 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     smart_doc_enhancer: true,
     multi_page_nup: true,
     custom_passport_count: false,
+    invoice_download: true,
   };
 
   function normalizeMobileFeatures(flags = {}) {
+    const src = flags && typeof flags === 'object' ? flags : {};
     return {
-      id_card_a4: flags.id_card_a4 !== false,
-      passport_photo: flags.passport_photo !== false,
-      image_to_pdf: flags.image_to_pdf !== false,
-      smart_doc_enhancer: flags.smart_doc_enhancer !== false,
-      multi_page_nup: flags.multi_page_nup !== false,
-      custom_passport_count: Boolean(flags.custom_passport_count),
+      id_card_a4: src.id_card_a4 !== false,
+      passport_photo: src.passport_photo !== false,
+      image_to_pdf: src.image_to_pdf !== false,
+      smart_doc_enhancer: src.smart_doc_enhancer !== false,
+      multi_page_nup: src.multi_page_nup !== false,
+      custom_passport_count: Boolean(src.custom_passport_count),
+      invoice_download: src.invoice_download !== false,
     };
+  }
+
+  function isUuid(val) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || ''));
   }
 
   function sanitizeAccountSettings(raw = {}) {
@@ -113,15 +120,20 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       acc.rateDuplex = 1.5;
       migrated = true;
     }
-    if (!acc.mobileFeatures) {
-      acc.mobileFeatures = { ...DEFAULT_MOBILE_FEATURES };
-      migrated = true;
-    }
     if (!acc.settings || typeof acc.settings !== 'object') {
       acc.settings =
         acc.mobileFeatures?._shopSettings && typeof acc.mobileFeatures._shopSettings === 'object'
           ? sanitizeAccountSettings(acc.mobileFeatures._shopSettings)
           : {};
+      migrated = true;
+    }
+    const normalizedMf = normalizeMobileFeatures(acc.mobileFeatures);
+    if (
+      !acc.mobileFeatures ||
+      Object.keys(normalizedMf).some((k) => acc.mobileFeatures[k] !== normalizedMf[k]) ||
+      '_shopSettings' in (acc.mobileFeatures || {})
+    ) {
+      acc.mobileFeatures = normalizedMf;
       migrated = true;
     }
   }
@@ -132,6 +144,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     let superAdmin = accounts.find((a) => a.username === SUPER_HEAD_ADMIN_EMAIL);
     const expectedHash = hashSecret(SUPER_HEAD_ADMIN_PASS);
     if (!superAdmin) {
+      const nowIso = new Date().toISOString();
       superAdmin = {
         id: 'super-head-admin-root',
         username: SUPER_HEAD_ADMIN_EMAIL,
@@ -141,6 +154,8 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         brandName: 'StudyKart',
         shopLogo: '',
         shopQrToken: generateShopQrToken(),
+        mobileFeatures: { ...DEFAULT_MOBILE_FEATURES },
+        settings: {},
         rateBw: 2,
         rateColor: 10,
         rateDuplex: 1.5,
@@ -148,7 +163,8 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         status: 'active',
         validUntil: '2099-12-31T23:59:59.000Z',
         creditsInr: 0,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
       accounts.unshift(superAdmin);
       writeJson(accountsFile, accounts);
@@ -164,6 +180,14 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       }
       if (!superAdmin.shopQrToken) {
         superAdmin.shopQrToken = generateShopQrToken();
+        dirty = true;
+      }
+      if (!superAdmin.mobileFeatures || typeof superAdmin.mobileFeatures !== 'object') {
+        superAdmin.mobileFeatures = { ...DEFAULT_MOBILE_FEATURES };
+        dirty = true;
+      }
+      if (!superAdmin.settings || typeof superAdmin.settings !== 'object') {
+        superAdmin.settings = {};
         dirty = true;
       }
       if (dirty) writeJson(accountsFile, accounts);
@@ -244,6 +268,19 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
             continue;
           }
         }
+        // Strip non-UUID id on UUID-keyed Supabase tables (e.g. super-head-admin-root) and retry
+        if (
+          res.status === 400 &&
+          table === 'accounts' &&
+          currentBody &&
+          typeof currentBody === 'object' &&
+          text.includes('22P02') &&
+          'id' in currentBody &&
+          !isUuid(currentBody.id)
+        ) {
+          delete currentBody.id;
+          continue;
+        }
         // Recover from username conflict when local root ID differs from remote UUID
         if (res.status === 409 && table === 'accounts' && currentMethod === 'POST' && currentBody?.username) {
           const patchCopy = { ...currentBody };
@@ -261,9 +298,37 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     }
   }
 
+  let localAccountMutationSeq = 0;
+  const localMutationSeqByUser = new Map();
+  const accountSyncQueues = new Map();
+
+  function markLocalAccountMutation(acc) {
+    if (!acc) return '';
+    const prevMs = Date.parse(acc.updatedAt || '') || 0;
+    const nextMs = Math.max(Date.now(), prevMs + 1);
+    acc.updatedAt = new Date(nextMs).toISOString();
+    localAccountMutationSeq += 1;
+    if (acc.username) {
+      localMutationSeqByUser.set(acc.username, localAccountMutationSeq);
+    }
+    return acc.updatedAt;
+  }
+
+  function enqueueAccountSync(key, taskFn) {
+    const cleanKey = String(key || 'global');
+    const prev = accountSyncQueues.get(cleanKey) || Promise.resolve();
+    const next = prev.then(taskFn, taskFn);
+    accountSyncQueues.set(cleanKey, next);
+    next.finally(() => {
+      if (accountSyncQueues.get(cleanKey) === next) {
+        accountSyncQueues.delete(cleanKey);
+      }
+    });
+    return next;
+  }
+
   function accountToSupabaseRow(acc) {
-    return {
-      id: acc.id,
+    const row = {
       username: acc.username,
       password_hash: acc.passwordHash,
       role: acc.role,
@@ -284,7 +349,12 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       credits_inr: Number(acc.creditsInr || 0),
       plan_fee_inr: Number(acc.planFeeInr || 0),
       paid_amount_inr: Number(acc.paidAmountInr || 0),
+      updated_at: acc.updatedAt || acc.createdAt || new Date().toISOString(),
     };
+    if (isUuid(acc.id)) {
+      row.id = acc.id;
+    }
+    return row;
   }
 
   async function syncAccountMetaFallback() {
@@ -295,6 +365,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         settings: sanitizeAccountSettings(a.settings),
         planFeeInr: Number(a.planFeeInr || 0),
         paidAmountInr: Number(a.paidAmountInr || 0),
+        updatedAt: a.updatedAt || a.createdAt || new Date().toISOString(),
       };
     }
     return syncToSupabase('global_config', {
@@ -306,6 +377,45 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     });
   }
 
+  async function pushSingleAccountPatch(acc, supaPatch) {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl || !supabaseServiceKey) {
+      acc.pendingSupabaseSync = false;
+      return;
+    }
+    const latestPatch = {
+      ...supaPatch,
+      updated_at: acc.updatedAt || supaPatch.updated_at || new Date().toISOString(),
+    };
+    if ('mobile_features' in latestPatch) {
+      latestPatch.mobile_features = {
+        ...normalizeMobileFeatures(acc.mobileFeatures),
+        ...(acc.settings && Object.keys(acc.settings).length ? { _shopSettings: acc.settings } : {}),
+      };
+    }
+    let accRes = { ok: false };
+    let matchedById = false;
+    if (isUuid(acc.id)) {
+      accRes = await syncToSupabase('accounts', latestPatch, 'PATCH', `?id=eq.${encodeURIComponent(acc.id)}`);
+      matchedById = accRes.ok && (!Array.isArray(accRes.data) || accRes.data.length > 0);
+    }
+    if (!matchedById) {
+      accRes = await syncToSupabase('accounts', latestPatch, 'PATCH', `?username=eq.${encodeURIComponent(acc.username)}`);
+      const matchedByUser = accRes.ok && (!Array.isArray(accRes.data) || accRes.data.length > 0);
+      if (!matchedByUser) {
+        accRes = await syncToSupabase('accounts', accountToSupabaseRow(acc));
+      }
+    }
+    const metaRes = await syncAccountMetaFallback();
+    if (accRes.ok || metaRes.ok) {
+      if (accRes.ok) acc.syncedWithSupabase = true;
+      if (acc.updatedAt === latestPatch.updated_at) {
+        acc.pendingSupabaseSync = false;
+        writeJson(accountsFile, accounts);
+      }
+    }
+  }
+
   let accountsPullInFlight = null;
   async function pullAccountsFromSupabase({ username = null } = {}) {
     const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
@@ -314,6 +424,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
 
     const runPull = async () => {
       try {
+        const pullStartSeq = localAccountMutationSeq;
         const cleanUser = username ? String(username).trim().toLowerCase() : '';
         const query = cleanUser ? `?username=eq.${encodeURIComponent(cleanUser)}&select=*` : '?select=*';
         const base = supabaseUrl.replace(/\/+$/, '');
@@ -323,7 +434,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
             headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
             signal,
           }),
-          fetch(`${base}/rest/v1/global_config?id=eq.account_meta&select=payload`, {
+          fetch(`${base}/rest/v1/global_config?id=eq.account_meta&select=payload,updated_at`, {
             headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
             signal,
           }).catch(() => null),
@@ -332,26 +443,64 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         const rows = await accRes.json();
         if (!Array.isArray(rows)) return { ok: false };
         let metaMap = {};
+        let metaRowUpdatedMs = 0;
         if (metaRes?.ok) {
           const metaRows = await metaRes.json().catch(() => []);
           if (Array.isArray(metaRows) && metaRows[0]?.payload && typeof metaRows[0].payload === 'object') {
             metaMap = metaRows[0].payload;
+            metaRowUpdatedMs = Date.parse(metaRows[0]?.updated_at || '') || 0;
           }
         }
         let changed = false;
+        const pendingToPush = [];
+        const changedAccounts = [];
+        const deletedAccounts = [];
         for (const row of rows) {
           if (!row?.username) continue;
           const rUser = String(row.username).trim().toLowerCase();
           const idx = accounts.findIndex((a) => a.id === row.id || a.username === rUser);
           const existing = idx !== -1 ? accounts[idx] : null;
+          if (existing) {
+            const userSeq = localMutationSeqByUser.get(rUser) || localMutationSeqByUser.get(existing.username) || 0;
+            if (userSeq > pullStartSeq) {
+              continue;
+            }
+          }
           const fallbackMeta = metaMap[rUser] || {};
+          const existingUpdatedMs = Date.parse(existing?.updatedAt || '') || 0;
+          const rowUpdatedMs = Date.parse(row.updated_at || '') || 0;
+          const metaUpdatedMs = Date.parse(fallbackMeta.updatedAt || '') || metaRowUpdatedMs || 0;
+          const remoteUpdatedMs = Math.max(rowUpdatedMs, metaUpdatedMs);
+          if (existing && (existing.pendingSupabaseSync === true || (existingUpdatedMs > 0 && existingUpdatedMs > remoteUpdatedMs))) {
+            pendingToPush.push(existing);
+            continue;
+          }
           const rawMf = row.mobile_features && typeof row.mobile_features === 'object' ? row.mobile_features : null;
-          const mergedSettings = sanitizeAccountSettings(
-            rawMf?._shopSettings || fallbackMeta.settings || existing?.settings || {}
+          const hasRawFeatureKeys = Boolean(rawMf && Object.keys(rawMf).some((k) => k !== '_shopSettings'));
+          const hasFallbackFeatures = Boolean(
+            fallbackMeta.mobileFeatures &&
+              typeof fallbackMeta.mobileFeatures === 'object' &&
+              Object.keys(fallbackMeta.mobileFeatures).length > 0
           );
-          const mergedFeatures = normalizeMobileFeatures(
-            rawMf || fallbackMeta.mobileFeatures || existing?.mobileFeatures || DEFAULT_MOBILE_FEATURES
-          );
+          const metaIsNewerThanRow = metaUpdatedMs > rowUpdatedMs;
+          const chosenSettingsSource =
+            metaIsNewerThanRow && fallbackMeta.settings && Object.keys(fallbackMeta.settings).length > 0
+              ? fallbackMeta.settings
+              : rawMf?._shopSettings || fallbackMeta.settings || existing?.settings || {};
+          const chosenFeaturesSource =
+            metaIsNewerThanRow && hasFallbackFeatures
+              ? fallbackMeta.mobileFeatures
+              : hasRawFeatureKeys
+              ? rawMf
+              : hasFallbackFeatures
+              ? fallbackMeta.mobileFeatures
+              : existing?.mobileFeatures || DEFAULT_MOBILE_FEATURES;
+          const mergedSettings = sanitizeAccountSettings(chosenSettingsSource);
+          const mergedFeatures = normalizeMobileFeatures(chosenFeaturesSource);
+          const remoteTs =
+            remoteUpdatedMs > 0
+              ? new Date(remoteUpdatedMs).toISOString()
+              : existing?.updatedAt || row.created_at || new Date().toISOString();
           const merged = {
             id: row.id || existing?.id || crypto.randomUUID(),
             username: rUser,
@@ -373,19 +522,75 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
             planFeeInr: Number(row.plan_fee_inr ?? fallbackMeta.planFeeInr ?? existing?.planFeeInr ?? 0),
             paidAmountInr: Number(row.paid_amount_inr ?? fallbackMeta.paidAmountInr ?? existing?.paidAmountInr ?? 0),
             createdAt: row.created_at || existing?.createdAt || new Date().toISOString(),
+            updatedAt: remoteTs,
+            pendingSupabaseSync: false,
+            syncedWithSupabase: true,
           };
+          const prevSanitized = existing ? sanitizeAccount(existing) : null;
+          const nextSanitized = sanitizeAccount(merged);
+          const hasMeaningfulDiff = !prevSanitized || JSON.stringify(prevSanitized) !== JSON.stringify(nextSanitized);
           if (idx !== -1) {
             accounts[idx] = merged;
           } else {
             accounts.push(merged);
           }
+          if (hasMeaningfulDiff) {
+            changedAccounts.push({ before: prevSanitized, after: nextSanitized });
+          }
           changed = true;
+        }
+        if (!cleanUser && rows.length > 0) {
+          const remoteIds = new Set(rows.map((r) => r.id).filter(Boolean));
+          const remoteUsers = new Set(
+            rows.map((r) => String(r.username || '').trim().toLowerCase()).filter(Boolean)
+          );
+          const survivors = [];
+          for (const acc of accounts) {
+            const u = String(acc.username || '').trim().toLowerCase();
+            const userSeq = localMutationSeqByUser.get(u) || 0;
+            const isProtected = Boolean(acc.protected || u === SUPER_HEAD_ADMIN_EMAIL);
+            if (
+              !isProtected &&
+              acc.pendingSupabaseSync !== true &&
+              userSeq <= pullStartSeq &&
+              !remoteIds.has(acc.id) &&
+              !remoteUsers.has(u)
+            ) {
+              deletedAccounts.push(sanitizeAccount(acc));
+              changed = true;
+              continue;
+            }
+            survivors.push(acc);
+          }
+          if (deletedAccounts.length > 0) {
+            accounts = survivors;
+          }
+        } else if (cleanUser && rows.length === 0) {
+          const existing = accounts.find((a) => a.username === cleanUser);
+          const userSeq = localMutationSeqByUser.get(cleanUser) || 0;
+          if (
+            existing &&
+            !existing.protected &&
+            existing.username !== SUPER_HEAD_ADMIN_EMAIL &&
+            existing.pendingSupabaseSync !== true &&
+            existing.syncedWithSupabase === true &&
+            userSeq <= pullStartSeq
+          ) {
+            deletedAccounts.push(sanitizeAccount(existing));
+            accounts = accounts.filter((a) => a.id !== existing.id);
+            changed = true;
+          }
         }
         if (changed) {
           ensureSuperHeadAdmin();
           writeJson(accountsFile, accounts);
         }
-        return { ok: true, count: rows.length };
+        for (const pendingAcc of pendingToPush) {
+          enqueueAccountSync(pendingAcc.username, () =>
+            pushSingleAccountPatch(pendingAcc, accountToSupabaseRow(pendingAcc))
+          ).catch(() => {});
+        }
+        return { ok: true, count: rows.length, changedAccounts, deletedAccounts };
       } catch (err) {
         return { ok: false, error: err?.message || 'Pull failed' };
       }
@@ -402,11 +607,25 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     ensureSuperHeadAdmin();
     let pushed = 0;
     for (const acc of accounts) {
-      const res = await syncToSupabase('accounts', accountToSupabaseRow(acc));
-      if (res.ok) pushed++;
+      const res = await enqueueAccountSync(acc.username, () => syncToSupabase('accounts', accountToSupabaseRow(acc)));
+      if (res.ok) {
+        pushed++;
+        if (acc.pendingSupabaseSync) {
+          acc.pendingSupabaseSync = false;
+        }
+      }
     }
     await syncAccountMetaFallback();
+    writeJson(accountsFile, accounts);
     return { ok: pushed > 0, pushed, total: accounts.length };
+  }
+
+  function findAccountById(id) {
+    let acc = accounts.find((a) => a.id === id);
+    if (!acc && id === 'super-head-admin-root') {
+      acc = accounts.find((a) => a.username === SUPER_HEAD_ADMIN_EMAIL);
+    }
+    return acc || null;
   }
 
   function sanitizeAccount(acc) {
@@ -431,6 +650,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       paidAmountInr: Number(acc.paidAmountInr || 0),
       upcomingBalanceInr: Math.max(0, Number(acc.planFeeInr || 0) - Number(acc.paidAmountInr || 0)),
       createdAt: acc.createdAt,
+      updatedAt: acc.updatedAt || acc.createdAt,
     };
   }
 
@@ -441,7 +661,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
 
   function getAccountById(id) {
     ensureSuperHeadAdmin();
-    const acc = accounts.find((a) => a.id === id);
+    const acc = findAccountById(id);
     return acc ? sanitizeAccount(acc) : null;
   }
 
@@ -488,6 +708,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     const days = Math.max(1, Number(validDays) || 30);
     const validUntil = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
+    const nowIso = new Date().toISOString();
     const acc = {
       id: crypto.randomUUID(),
       username: cleanUser,
@@ -508,13 +729,20 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       creditsInr: Math.max(0, Number(creditsInr) || 0),
       planFeeInr: Math.max(0, Number(planFeeInr) || 0),
       paidAmountInr: Math.max(0, Number(paidAmountInr) || 0),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
+    acc.pendingSupabaseSync = true;
     accounts.push(acc);
     writeJson(accountsFile, accounts);
 
-    await syncToSupabase('accounts', accountToSupabaseRow(acc));
+    const syncRes = await enqueueAccountSync(acc.username, () => syncToSupabase('accounts', accountToSupabaseRow(acc)));
     await syncAccountMetaFallback();
+    if (syncRes?.ok) {
+      acc.pendingSupabaseSync = false;
+      acc.syncedWithSupabase = true;
+      writeJson(accountsFile, accounts);
+    }
 
     return sanitizeAccount(acc);
   }
@@ -542,13 +770,13 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     }
   ) {
     ensureSuperHeadAdmin();
-    const acc = accounts.find((a) => a.id === id);
+    const acc = findAccountById(id);
     if (!acc) return { error: 'Account not found', statusCode: 404 };
     if (acc.protected && status && status !== 'active') {
       return { error: 'Super Head Admin is protected and cannot be suspended or blocked.', statusCode: 403 };
     }
 
-    const supaPatch = { updated_at: new Date().toISOString() };
+    const supaPatch = {};
 
     if (!acc.protected && ['active', 'suspended', 'blocked'].includes(status)) {
       acc.status = status;
@@ -651,9 +879,12 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       supaPatch.shop_qr_token = acc.shopQrToken;
     }
 
+    const mutatedAt = markLocalAccountMutation(acc);
+    acc.pendingSupabaseSync = true;
+    supaPatch.updated_at = mutatedAt;
+
     writeJson(accountsFile, accounts);
-    await syncToSupabase('accounts', supaPatch, 'PATCH', `?id=eq.${encodeURIComponent(acc.id)}`);
-    await syncAccountMetaFallback();
+    await enqueueAccountSync(acc.username, () => pushSingleAccountPatch(acc, supaPatch));
     return { account: sanitizeAccount(acc) };
   }
 
@@ -667,10 +898,13 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     if (acc.protected) {
       return { error: 'Super Head Admin cannot be deleted.', statusCode: 403 };
     }
+    const deletedSnapshot = sanitizeAccount(acc);
     accounts = accounts.filter((a) => a.id !== id);
     writeJson(accountsFile, accounts);
-    await syncToSupabase('accounts', null, 'DELETE', `?id=eq.${encodeURIComponent(id)}`);
-    return { deleted: true };
+    const delQuery = isUuid(id) ? `?id=eq.${encodeURIComponent(id)}` : `?username=eq.${encodeURIComponent(acc.username)}`;
+    await syncToSupabase('accounts', null, 'DELETE', delQuery);
+    await syncAccountMetaFallback();
+    return { deleted: true, account: deletedSnapshot };
   }
 
   function authenticate(username, password) {
@@ -682,7 +916,12 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       return { ok: false, error: 'Invalid credentials.' };
     }
     if (acc.status !== 'active') {
-      return { ok: false, error: `Account is ${acc.status}. Contact Head Admin.` };
+      return {
+        ok: false,
+        blocked: true,
+        status: acc.status,
+        error: 'Your account has been suspended. Please contact admin.',
+      };
     }
     if (new Date(acc.validUntil).getTime() <= Date.now()) {
       return {
@@ -719,17 +958,16 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         acc.planFeeInr = paidAdd;
       }
     }
+    const mutatedAt = markLocalAccountMutation(acc);
     writeJson(accountsFile, accounts);
-    await syncToSupabase(
-      'accounts',
-      {
+    await enqueueAccountSync(acc.username, () =>
+      pushSingleAccountPatch(acc, {
         valid_until: acc.validUntil,
         status: acc.status,
         paid_amount_inr: acc.paidAmountInr,
         plan_fee_inr: acc.planFeeInr,
-      },
-      'PATCH',
-      `?id=eq.${encodeURIComponent(acc.id)}`
+        updated_at: mutatedAt,
+      })
     );
     return { ok: true, account: sanitizeAccount(acc), addedDays: addDays };
   }
@@ -836,12 +1074,10 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       return { ok: false, error: `Insufficient credits (Available: ₹${acc.creditsInr})` };
     }
     acc.creditsInr = Math.round((Number(acc.creditsInr) - Number(amountInr)) * 100) / 100;
+    const mutatedAt = markLocalAccountMutation(acc);
     writeJson(accountsFile, accounts);
-    await syncToSupabase(
-      'accounts',
-      { credits_inr: acc.creditsInr },
-      'PATCH',
-      `?id=eq.${encodeURIComponent(acc.id)}`
+    await enqueueAccountSync(acc.username, () =>
+      pushSingleAccountPatch(acc, { credits_inr: acc.creditsInr, updated_at: mutatedAt })
     );
     return { ok: true, remainingCredits: acc.creditsInr };
   }
