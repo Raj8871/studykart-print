@@ -11,6 +11,7 @@ const {
   saveConfig,
   classifyPrinterPort,
   pickDefaultPrinterForMode,
+  resolveWindowsPrinterStatus,
 } = require('./config');
 
 // Keep userData path consistent with the Windows NSIS installer ($APPDATA\StudyKart)
@@ -77,28 +78,25 @@ function getWindowsPrinterPorts() {
       [
         '-NoProfile',
         '-Command',
-        'Get-Printer | Select-Object Name,PortName,PrinterStatus,WorkOffline | ConvertTo-Json',
+        '$p = @(Get-Printer | Select-Object Name,PortName,PrinterStatus,WorkOffline); $d = @(Get-PnpDevice -Class Printer -ErrorAction SilentlyContinue | Select-Object FriendlyName,Status,Present,InstanceId); @{ printers = $p; pnp = $d } | ConvertTo-Json -Depth 4',
       ],
       { timeout: 10000 },
       (err, stdout) => {
         if (err || !stdout) return resolve({});
         try {
           const parsed = JSON.parse(stdout);
-          const list = Array.isArray(parsed) ? parsed : [parsed];
+          const list = Array.isArray(parsed?.printers)
+            ? parsed.printers
+            : Array.isArray(parsed)
+            ? parsed
+            : parsed?.printers
+            ? [parsed.printers]
+            : [];
+          const pnpList = Array.isArray(parsed?.pnp) ? parsed.pnp : parsed?.pnp ? [parsed.pnp] : [];
           const map = {};
           for (const item of list) {
             if (item?.Name) {
-              const rawStatus = String(item.PrinterStatus || '').toLowerCase();
-              let hardwareStatus = 'Online';
-              if (item.WorkOffline || rawStatus.includes('offline')) hardwareStatus = 'Offline';
-              else if (rawStatus.includes('paperout') || rawStatus.includes('paper out')) hardwareStatus = 'Paper Out';
-              else if (rawStatus.includes('dooropen') || rawStatus.includes('cover')) hardwareStatus = 'Cover Open';
-              else if (rawStatus.includes('error') || rawStatus.includes('jam')) hardwareStatus = 'Error';
-              map[item.Name] = {
-                portName: item.PortName || '',
-                online: hardwareStatus === 'Online',
-                hardwareStatus,
-              };
+              map[item.Name] = resolveWindowsPrinterStatus(item, pnpList);
             }
           }
           resolve(map);

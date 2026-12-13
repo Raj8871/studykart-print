@@ -2123,6 +2123,31 @@ async function runTests() {
       }
     }
 
+    // 21. Windows USB Printer Hardware Detection (Unplugged USB PnP -> Offline)
+    {
+      const { resolveWindowsPrinterStatus } = require('../config');
+      const unplugged = resolveWindowsPrinterStatus(
+        { Name: 'EPSON L3250 Series (Copy 3)', PortName: 'USB001', PrinterStatus: 0, WorkOffline: null },
+        [{ FriendlyName: 'EPSON L3250 Series', Status: 'Unknown', Present: false, InstanceId: 'USBPRINT\\EPSONL3250_SERIES\\7&38C86240&0&USB001' }]
+      );
+      assert.strictEqual(unplugged.online, false);
+      assert.strictEqual(unplugged.hardwareStatus, 'Offline');
+
+      const plugged = resolveWindowsPrinterStatus(
+        { Name: 'EPSON L3250 Series (Copy 3)', PortName: 'USB001', PrinterStatus: 0, WorkOffline: null },
+        [{ FriendlyName: 'EPSON L3250 Series', Status: 'OK', Present: true, InstanceId: 'USBPRINT\\EPSONL3250_SERIES\\7&38C86240&0&USB001' }]
+      );
+      assert.strictEqual(plugged.online, true);
+      assert.strictEqual(plugged.hardwareStatus, 'Online');
+
+      const paperErr = resolveWindowsPrinterStatus(
+        { Name: 'HP LaserJet', PortName: 'IP_192.168.1.50', PrinterStatus: 5, WorkOffline: false },
+        []
+      );
+      assert.strictEqual(paperErr.online, false);
+      assert.strictEqual(paperErr.hardwareStatus, 'Paper Out');
+    }
+
     console.log('All StudyKart Print QR tests passed!');
   } finally {
     await server.stop();

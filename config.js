@@ -189,13 +189,67 @@ function pickDefaultPrinterForMode(printers, mode) {
   if (!Array.isArray(printers) || printers.length === 0) return '';
   const targetKind = mode === 'lan' ? 'lan' : 'usb';
 
-  const exact = printers.find((p) => p.kind === targetKind);
+  const exact = printers.find((p) => p.kind === targetKind && p.online !== false);
   if (exact) return exact.name;
 
-  const nonVirtual = printers.find((p) => p.kind !== 'virtual');
+  const exactAny = printers.find((p) => p.kind === targetKind);
+  if (exactAny) return exactAny.name;
+
+  const nonVirtual = printers.find((p) => p.kind !== 'virtual' && p.online !== false) || printers.find((p) => p.kind !== 'virtual');
   if (nonVirtual) return nonVirtual.name;
 
   return '';
+}
+
+/**
+ * Resolves physical Windows printer connectivity using Get-Printer flags + PnP Present/Status.
+ */
+function resolveWindowsPrinterStatus(item, pnpDevices = []) {
+  const name = String(item?.Name || '').trim();
+  const portName = String(item?.PortName || '').trim();
+  const portUpper = portName.toUpperCase();
+  const statusVal = item?.PrinterStatus;
+  const rawStatus = String(statusVal ?? '').toLowerCase();
+
+  let hardwareStatus = 'Online';
+  if (item?.WorkOffline === true || rawStatus.includes('offline') || statusVal === 7 || statusVal === 128) {
+    hardwareStatus = 'Offline';
+  } else if (rawStatus.includes('paperout') || rawStatus.includes('paper out') || statusVal === 5 || statusVal === 16) {
+    hardwareStatus = 'Paper Out';
+  } else if (rawStatus.includes('dooropen') || rawStatus.includes('cover') || statusVal === 4194304) {
+    hardwareStatus = 'Cover Open';
+  } else if (
+    rawStatus.includes('error') ||
+    rawStatus.includes('jam') ||
+    statusVal === 2 ||
+    statusVal === 4 ||
+    statusVal === 8
+  ) {
+    hardwareStatus = 'Error';
+  }
+
+  // Verify physical USB/DOT4 cable presence via Windows PnP device list
+  if (hardwareStatus === 'Online' && (portUpper.startsWith('USB') || portUpper.startsWith('DOT4'))) {
+    const pnpList = Array.isArray(pnpDevices) ? pnpDevices : [];
+    const nameLower = name.toLowerCase().replace(/\s*\(copy\s*\d+\)\s*$/i, '').trim();
+    const matchedPnp = pnpList.find((d) => {
+      const inst = String(d?.InstanceId || '').toUpperCase();
+      const friendly = String(d?.FriendlyName || '').toLowerCase().trim();
+      return (
+        (portUpper && inst.includes(portUpper)) ||
+        (friendly && nameLower && (nameLower.includes(friendly) || friendly.includes(nameLower)))
+      );
+    });
+    if (!matchedPnp || matchedPnp.Present !== true || String(matchedPnp.Status || '').toUpperCase() !== 'OK') {
+      hardwareStatus = 'Offline';
+    }
+  }
+
+  return {
+    portName,
+    online: hardwareStatus === 'Online',
+    hardwareStatus,
+  };
 }
 
 module.exports = {
@@ -206,4 +260,5 @@ module.exports = {
   saveConfig,
   classifyPrinterPort,
   pickDefaultPrinterForMode,
+  resolveWindowsPrinterStatus,
 };
