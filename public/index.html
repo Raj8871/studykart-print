@@ -1289,6 +1289,14 @@
               </div>
             </div>
 
+            <div id="userClosedBanner" style="display:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 14px; background:#DCFCE7; border:1px solid #86EFAC; border-radius:10px; margin-bottom:12px;">
+              <div>
+                <div style="font-size:13.5px; font-weight:700; color:#15803D;">Your problem is resolved — Ticket Closed</div>
+                <div style="font-size:12px; color:#166534;">This support ticket has been closed by Head Admin. Need more help? Raise a new ticket.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btnUserNewTicketFromClosed">+ New Ticket</button>
+            </div>
+
             <div id="userChatThread" class="chat-thread"></div>
 
             <div id="userReplyImgBar" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:7px 10px; background:#eff6ff; border:1px solid #bae6fd; border-radius:9px;">
@@ -1296,7 +1304,7 @@
               <span style="font-size:12px; color:#1e293b; font-weight:600; flex:1;">Screenshot ready to send</span>
               <button type="button" class="btn btn-sm" id="btnClearUserReplyImg">Remove</button>
             </div>
-            <div class="support-composer-bar">
+            <div class="support-composer-bar" id="userSupportComposerBar">
               <label class="btn btn-sm" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0; background:#e0f2fe; color:#0369a1; border-color:#bae6fd;">
                 + Image
                 <input type="file" id="userChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />
@@ -1332,6 +1340,7 @@
             <button type="button" class="filter-pill" data-filter-status="awaiting_reconfirm">Awaiting Reconfirm</button>
             <button type="button" class="filter-pill" data-filter-status="reopened">Reopened</button>
             <button type="button" class="filter-pill" data-filter-status="resolved">Resolved</button>
+            <button type="button" class="filter-pill" data-filter-status="closed">Closed</button>
           </div>
         </div>
         <div style="overflow:auto; border:1px solid var(--border); border-radius:8px;">
@@ -1360,7 +1369,15 @@
               </div>
             </div>
           </div>
-          <button type="button" class="btn btn-success" id="btnAdminRequestReconfirm">Resolve &amp; Request Reconfirmation</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-success" id="btnAdminRequestReconfirm">Resolve &amp; Request Reconfirmation</button>
+            <button type="button" class="btn btn-danger" id="btnAdminCloseTicket">Close Ticket</button>
+            <button type="button" class="btn btn-primary" id="btnAdminReopenTicket" style="display:none;">Reopen Chat</button>
+          </div>
+        </div>
+
+        <div id="adminSupportClosedNotice" style="display:none; padding:10px 14px; background:#F1F5F9; border:1px solid #CBD5E1; border-radius:10px; margin-bottom:12px; font-size:12.5px; color:#334155;">
+          This ticket is closed (read-only). Click <strong>Reopen Chat</strong> above to send a new message.
         </div>
 
         <div id="adminChatThread" class="chat-thread"></div>
@@ -1370,7 +1387,7 @@
           <span style="font-size:12px; color:#1e293b; font-weight:600; flex:1;">Screenshot ready to send</span>
           <button type="button" class="btn btn-sm" id="btnClearAdminReplyImg">Remove</button>
         </div>
-        <div class="support-composer-bar">
+        <div class="support-composer-bar" id="adminSupportComposerBar">
           <label class="btn btn-sm" title="Attach screenshot image" style="margin:0; cursor:pointer; display:inline-flex; align-items:center; flex-shrink:0; background:#e0f2fe; color:#0369a1; border-color:#bae6fd;">
             + Image
             <input type="file" id="adminChatImageInput" accept="image/png,image/jpeg,image/webp" hidden />

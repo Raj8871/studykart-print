@@ -855,7 +855,8 @@ function updateStatusPill() {
   }
   const modeLabel = (printerObj?.kind === 'lan' || state.config.connectionMode === 'lan') ? 'LAN' : 'USB';
   const isCloudWeb = Boolean(state.cloudMode);
-  const isConnected = !networkOffline && (isCloudWeb || Boolean(printerObj && printerObj.online !== false));
+  const recentPrintError = !isCloudWeb && (state.jobs || []).some((j) => j.status === 'error' && /printer|offline/i.test(String(j.errorMessage || '')));
+  const isConnected = !networkOffline && (isCloudWeb || (Boolean(printerObj && printerObj.online !== false) && !recentPrintError));
 
   if (pillWrap) {
     pillWrap.classList.toggle('disconnected', !isConnected);
@@ -863,20 +864,26 @@ function updateStatusPill() {
       ? 'Network or local server connection error'
       : isCloudWeb
       ? 'Cloud Web Session Online (use Browser / Mobile Print Dialog)'
+      : recentPrintError
+      ? 'Printer not connected or failed to print (Offline / Error)'
       : isConnected
       ? `${printerObj.displayName || printerObj.name} (${modeLabel}) Online`
       : printerObj
       ? `${printerObj.displayName || printerObj.name}: ${printerObj.hardwareStatus || 'Offline'}`
-      : 'No physical USB/LAN printer connected';
+      : 'No physical USB/LAN printer connected (Offline)';
   }
   if (pill) {
     pill.textContent = networkOffline
       ? 'Offline'
       : isCloudWeb
       ? 'Online'
+      : recentPrintError
+      ? 'Offline • Error'
       : isConnected
       ? 'Online'
-      : printerObj?.hardwareStatus || 'Offline';
+      : printerObj?.hardwareStatus && printerObj.hardwareStatus !== 'Online'
+      ? `Offline • ${printerObj.hardwareStatus}`
+      : 'Offline';
   }
   if (summaryEl) {
     if (networkOffline) {
@@ -2487,6 +2494,10 @@ function reconnectEvents() {
     if (idx !== -1) state.jobs[idx] = updated;
     else state.jobs.unshift(updated);
     renderQueue();
+    if (updated.status === 'error') {
+      loadPrinters();
+      showAppToast(updated.errorMessage || 'Printer Offline: Please connect your printer.', true);
+    }
   });
   events.addEventListener('job_removed', (e) => {
     const { id } = JSON.parse(e.data);
@@ -2510,11 +2521,11 @@ function reconnectEvents() {
   events.addEventListener('support_updated', (e) => {
     const payload = JSON.parse(e.data || '{}');
     if (document.getElementById('tab-support')?.classList.contains('active')) {
-      loadUserSupportTickets(payload.ticketId);
+      loadUserSupportTickets(payload.ticketId || state.activeUserTicketId);
     }
     if (document.getElementById('tab-admin-support')?.classList.contains('active')) {
       loadAdminSupportInbox();
-      if (state.adminActiveTicketId && state.adminActiveTicketId === payload.ticketId) {
+      if (state.adminActiveTicketId && (!payload.ticketId || state.adminActiveTicketId === payload.ticketId)) {
         openAdminSupportDetail(state.adminActiveTicketId);
       }
     }
@@ -3464,9 +3475,14 @@ async function openUserSupportTicketDetail(ticketId) {
   const stTag = document.getElementById('userTicketStatusTag');
   stTag.textContent = ticket.status;
   stTag.className = `tag ${statusPillClass(ticket.status)}`;
+  const isClosed = ticket.status === 'closed';
   document
     .getElementById('userReconfirmBanner')
     .classList.toggle('open', ticket.status === 'awaiting_reconfirm');
+  const closedBanner = document.getElementById('userClosedBanner');
+  if (closedBanner) closedBanner.style.display = isClosed ? 'flex' : 'none';
+  const composerBar = document.getElementById('userSupportComposerBar');
+  if (composerBar) composerBar.style.display = isClosed ? 'none' : 'flex';
   renderChatMessages(document.getElementById('userChatThread'), messages);
 }
 
@@ -3621,6 +3637,21 @@ async function openAdminSupportDetail(ticketId) {
   const stEl = document.getElementById('adminDetailStatusTag');
   stEl.textContent = ticket.status;
   stEl.className = `tag ${statusPillClass(ticket.status)}`;
+  const isClosed = ticket.status === 'closed';
+  const btnReconfirm = document.getElementById('btnAdminRequestReconfirm');
+  const btnClose = document.getElementById('btnAdminCloseTicket');
+  const btnReopen = document.getElementById('btnAdminReopenTicket');
+  const closedNotice = document.getElementById('adminSupportClosedNotice');
+  const adminComposer = document.getElementById('adminSupportComposerBar');
+  if (btnReconfirm) btnReconfirm.style.display = isClosed ? 'none' : 'inline-flex';
+  if (btnClose) btnClose.style.display = isClosed ? 'none' : 'inline-flex';
+  if (btnReopen) {
+    btnReopen.style.display = ['closed', 'resolved', 'awaiting_reconfirm'].includes(ticket.status)
+      ? 'inline-flex'
+      : 'none';
+  }
+  if (closedNotice) closedNotice.style.display = isClosed ? 'block' : 'none';
+  if (adminComposer) adminComposer.style.display = isClosed ? 'none' : 'flex';
   renderChatMessages(document.getElementById('adminChatThread'), messages);
 }
 
@@ -3698,6 +3729,38 @@ document.getElementById('btnAdminRequestReconfirm')?.addEventListener('click', a
     body: JSON.stringify({ status: 'awaiting_reconfirm' }),
   });
   if (res.ok) await openAdminSupportDetail(state.adminActiveTicketId);
+});
+
+document.getElementById('btnAdminCloseTicket')?.addEventListener('click', async () => {
+  if (!state.adminActiveTicketId) return;
+  const res = await apiFetch(`/api/support/tickets/${encodeURIComponent(state.adminActiveTicketId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'closed' }),
+  });
+  if (res.ok) {
+    await openAdminSupportDetail(state.adminActiveTicketId);
+    loadAdminSupportInbox();
+  }
+});
+
+document.getElementById('btnAdminReopenTicket')?.addEventListener('click', async () => {
+  if (!state.adminActiveTicketId) return;
+  const res = await apiFetch(`/api/support/tickets/${encodeURIComponent(state.adminActiveTicketId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'reopened' }),
+  });
+  if (res.ok) {
+    await openAdminSupportDetail(state.adminActiveTicketId);
+    loadAdminSupportInbox();
+  }
+});
+
+document.getElementById('btnUserNewTicketFromClosed')?.addEventListener('click', () => {
+  const box = document.getElementById('newTicketBox');
+  if (box) box.style.display = 'block';
+  document.getElementById('newTicketSubject')?.focus();
 });
 
 // --- Theme & UI Controller ---
@@ -4353,7 +4416,7 @@ async function syncLiveAccountProfile() {
   }
   renderIdCardCanvas();
   renderPassportCanvas();
-  setInterval(loadPrinters, 6000);
+  setInterval(loadPrinters, 4000);
   setInterval(() => {
     syncLiveAccountProfile().catch(() => {});
   }, 10000);

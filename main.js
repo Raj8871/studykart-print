@@ -365,15 +365,19 @@ function handleVerifiedUpload(job) {
   if (!appConfig.autoPrint) return;
 
   autoPrintChain = autoPrintChain.then(async () => {
-    if (!cachedPrinters.length) {
-      await detectPrintersWithPorts();
-    }
+    await detectPrintersWithPorts();
     const targetPrinter =
       (job.colorMode === 'color' ? appConfig.colorPrinter : appConfig.bwPrinter) ||
       pickDefaultPrinterForMode(cachedPrinters, appConfig.connectionMode);
 
-    // Only auto-print silently when a real printer is configured/detected
-    if (!targetPrinter) return;
+    const printerObj = cachedPrinters.find((p) => p.name === targetPrinter);
+    if (!targetPrinter || !printerObj || printerObj.online === false) {
+      const reason = printerObj && printerObj.hardwareStatus && printerObj.hardwareStatus !== 'Online'
+        ? `Printer ${printerObj.hardwareStatus}: ${targetPrinter} is not ready.`
+        : 'Printer is offline or not connected. Please connect printer and click Print.';
+      printServer?.updateJobStatus?.(job.id, 'error', reason);
+      return;
+    }
 
     await executePrintJob({
       id: job.id,

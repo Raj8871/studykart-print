@@ -761,6 +761,15 @@ function createPrintServer({
         broadcastAccountChanges(entry.after, entry.before);
       }
     }
+    if (accessStore?.pullSupportTicketsFromSupabase) {
+      const supRes = await Promise.race([
+        accessStore.pullSupportTicketsFromSupabase(),
+        new Promise((resolve) => setTimeout(() => resolve({ ok: false, timeout: true }), 2000)),
+      ]).catch(() => ({ ok: false }));
+      if (supRes?.ok && supRes?.changed) {
+        broadcast('support_updated', { synced: true });
+      }
+    }
     return res;
   }
 
@@ -1854,8 +1863,14 @@ function createPrintServer({
   });
 
   // --- Support Chat & Unique Conversation ID Tracking Endpoints ---
-  app.get('/api/support/tickets', requireAuth(), (req, res) => {
+  app.get('/api/support/tickets', requireAuth(), async (req, res) => {
     if (!accessStore?.listSupportTickets) return res.json({ tickets: [] });
+    if (accessStore?.pullSupportTicketsFromSupabase) {
+      await Promise.race([
+        accessStore.pullSupportTicketsFromSupabase().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    }
     const tickets = accessStore.listSupportTickets({
       userId: req.authAccount.id,
       role: req.authAccount.role,
@@ -1885,9 +1900,15 @@ function createPrintServer({
     }
   });
 
-  app.get('/api/support/tickets/:id', requireAuth(), (req, res) => {
+  app.get('/api/support/tickets/:id', requireAuth(), async (req, res) => {
     if (!accessStore?.getSupportTicketDetail) {
       return res.status(503).json({ error: 'Support store not initialized' });
+    }
+    if (accessStore?.pullSupportTicketsFromSupabase) {
+      await Promise.race([
+        accessStore.pullSupportTicketsFromSupabase().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
     }
     const detail = accessStore.getSupportTicketDetail(req.params.id, {
       userId: req.authAccount.id,

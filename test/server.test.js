@@ -2018,6 +2018,111 @@ async function runTests() {
       }
     }
 
+    // 20. Cross-Device Support Ticket Sync, Unique Ticket IDs & Head-Admin-Only Close/Reopen
+    {
+      const supDirA = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-sup-a-'));
+      const supDirB = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-sup-b-'));
+      let remoteSupportState = null;
+      const mockSupaSup = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => {
+          res.setHeader('Content-Type', 'application/json');
+          if (req.url.startsWith('/rest/v1/global_config')) {
+            if (req.method === 'POST' || req.method === 'PATCH') {
+              const parsed = JSON.parse(body || '{}');
+              if (parsed.id === 'support_state' && parsed.payload) {
+                remoteSupportState = parsed.payload;
+              }
+              return res.end(JSON.stringify([parsed]));
+            }
+            if (req.url.includes('id=eq.support_state') && remoteSupportState) {
+              return res.end(JSON.stringify([{ id: 'support_state', payload: remoteSupportState }]));
+            }
+            return res.end('[]');
+          }
+          res.end('[]');
+        });
+      });
+      await new Promise((r) => mockSupaSup.listen(0, '127.0.0.1', r));
+      try {
+        const supUrl = `http://127.0.0.1:${mockSupaSup.address().port}`;
+        const storeA = createAccessAndLogStore({
+          dataDir: supDirA,
+          getSupabaseConfig: () => ({ supabaseUrl: supUrl, supabaseServiceKey: 'srv-key' }),
+        });
+        const storeB = createAccessAndLogStore({
+          dataDir: supDirB,
+          getSupabaseConfig: () => ({ supabaseUrl: supUrl, supabaseServiceKey: 'srv-key' }),
+        });
+
+        const t1 = await storeA.createSupportTicket({
+          userId: 'user-a',
+          shopName: 'Shop A',
+          username: 'shopa',
+          subject: 'Printer jam',
+          message: 'Help needed',
+        });
+        const t2 = await storeB.createSupportTicket({
+          userId: 'user-b',
+          shopName: 'Shop B',
+          username: 'shopb',
+          subject: 'Second device issue',
+          message: 'Raised on device B',
+        });
+        assert.notStrictEqual(t1.ticket.conversationNo, t2.ticket.conversationNo, 'Ticket IDs across devices must never collide');
+
+        const pullA = await storeA.pullSupportTicketsFromSupabase();
+        assert.strictEqual(pullA.ok, true);
+        const inboxA = storeA.listSupportTickets({ userId: 'super-head-admin-root', role: 'head_admin' });
+        assert.ok(inboxA.some((t) => t.id === t2.ticket.id), 'Head Admin inbox must receive device B ticket');
+
+        // Shop user cannot close or reopen closed ticket
+        const userCloseDenied = await storeB.updateSupportTicketStatus({
+          ticketId: t2.ticket.id,
+          nextStatus: 'closed',
+          actorId: 'user-b',
+          actorRole: 'standard_user',
+        });
+        assert.strictEqual(userCloseDenied.statusCode, 403);
+
+        // Head Admin closes ticket -> user cannot message or reopen -> Head Admin can read & reopen
+        const closedRes = await storeA.updateSupportTicketStatus({
+          ticketId: t2.ticket.id,
+          nextStatus: 'closed',
+          actorId: 'super-head-admin-root',
+          actorRole: 'head_admin',
+        });
+        assert.strictEqual(closedRes.ticket.status, 'closed');
+
+        const msgOnClosed = await storeA.addSupportMessage({
+          ticketId: t2.ticket.id,
+          senderId: 'user-b',
+          senderRole: 'shop_user',
+          message: 'Trying after close',
+        });
+        assert.strictEqual(msgOnClosed.statusCode, 403);
+
+        const adminReadClosed = storeA.getSupportTicketDetail(t2.ticket.id, {
+          userId: 'super-head-admin-root',
+          role: 'head_admin',
+        });
+        assert.ok(adminReadClosed.messages.length >= 2, 'Head Admin must still read closed ticket chat');
+
+        const reopenedRes = await storeA.updateSupportTicketStatus({
+          ticketId: t2.ticket.id,
+          nextStatus: 'reopened',
+          actorId: 'super-head-admin-root',
+          actorRole: 'head_admin',
+        });
+        assert.strictEqual(reopenedRes.ticket.status, 'reopened');
+      } finally {
+        mockSupaSup.close();
+        fs.rmSync(supDirA, { recursive: true, force: true });
+        fs.rmSync(supDirB, { recursive: true, force: true });
+      }
+    }
+
     console.log('All StudyKart Print QR tests passed!');
   } finally {
     await server.stop();

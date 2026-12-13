@@ -1281,10 +1281,131 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     return str;
   }
 
+  function parseSeqFromConvNo(convNo) {
+    const m = /^SK-SUP-\d{4}-(\d+)$/i.exec(String(convNo || '').trim());
+    return m ? parseInt(m[1], 10) || 0 : 0;
+  }
+
   function nextConversationNo() {
-    supportData.seq = (Number(supportData.seq) || 0) + 1;
+    let maxSeq = Number(supportData.seq) || 0;
+    for (const t of supportData.tickets) {
+      const parsed = parseSeqFromConvNo(t.conversationNo);
+      if (parsed > maxSeq) maxSeq = parsed;
+    }
+    const used = new Set(supportData.tickets.map((t) => String(t.conversationNo || '').trim()));
     const year = new Date().getUTCFullYear();
-    return `SK-SUP-${year}-${String(supportData.seq).padStart(4, '0')}`;
+    let candidate = '';
+    do {
+      maxSeq += 1;
+      candidate = `SK-SUP-${year}-${String(maxSeq).padStart(4, '0')}`;
+    } while (used.has(candidate));
+    supportData.seq = maxSeq;
+    return candidate;
+  }
+
+  async function syncSupportStateToSupabase() {
+    return syncToSupabase('global_config', {
+      id: 'support_state',
+      version: Math.floor(Date.now() / 1000),
+      payload: {
+        seq: Number(supportData.seq) || 0,
+        tickets: supportData.tickets,
+        messages: supportData.messages,
+        updatedAt: new Date().toISOString(),
+      },
+      updated_by: SUPER_HEAD_ADMIN_EMAIL,
+      updated_at: new Date().toISOString(),
+    });
+  }
+
+  let supportPullInFlight = null;
+  async function pullSupportTicketsFromSupabase() {
+    const { supabaseUrl, supabaseServiceKey } = getSupabaseConfig() || {};
+    if (!supabaseUrl || !supabaseServiceKey) return { ok: false, skipped: true, changed: false };
+    if (supportPullInFlight) return supportPullInFlight;
+
+    const run = async () => {
+      try {
+        const base = supabaseUrl.replace(/\/+$/, '');
+        const signal =
+          typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined;
+        const res = await fetch(`${base}/rest/v1/global_config?id=eq.support_state&select=payload,updated_at`, {
+          headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
+          signal,
+        });
+        if (!res.ok) return { ok: false, status: res.status, changed: false };
+        const rows = await res.json().catch(() => []);
+        const payload = Array.isArray(rows) && rows[0]?.payload && typeof rows[0].payload === 'object' ? rows[0].payload : null;
+        if (!payload) return { ok: true, changed: false, count: supportData.tickets.length };
+
+        let changed = false;
+        const remoteTickets = Array.isArray(payload.tickets) ? payload.tickets : [];
+        const remoteMessages = Array.isArray(payload.messages) ? payload.messages : [];
+        let maxSeq = Math.max(Number(supportData.seq) || 0, Number(payload.seq) || 0);
+        for (const t of [...supportData.tickets, ...remoteTickets]) {
+          maxSeq = Math.max(maxSeq, parseSeqFromConvNo(t?.conversationNo));
+        }
+        if (maxSeq > (Number(supportData.seq) || 0)) {
+          supportData.seq = maxSeq;
+          changed = true;
+        }
+
+        const usedConvNos = new Set(supportData.tickets.map((t) => String(t.conversationNo || '').trim()));
+        for (const rt of remoteTickets) {
+          if (!rt?.id) continue;
+          const localIdx = supportData.tickets.findIndex((t) => t.id === rt.id);
+          if (localIdx === -1) {
+            const copy = { ...rt };
+            if (!copy.conversationNo || usedConvNos.has(copy.conversationNo)) {
+              copy.conversationNo = nextConversationNo();
+            }
+            usedConvNos.add(copy.conversationNo);
+            supportData.tickets.push(copy);
+            changed = true;
+          } else {
+            const lt = supportData.tickets[localIdx];
+            const rMs = Date.parse(rt.updatedAt || rt.createdAt || '') || 0;
+            const lMs = Date.parse(lt.updatedAt || lt.createdAt || '') || 0;
+            if (rMs > lMs) {
+              supportData.tickets[localIdx] = {
+                ...lt,
+                ...rt,
+                conversationNo: lt.conversationNo || rt.conversationNo,
+              };
+              changed = true;
+            }
+          }
+        }
+
+        const msgKey = (m) =>
+          `${m.ticketId}|${m.senderId || ''}|${m.createdAt || ''}|${String(m.message || '').slice(0, 80)}`;
+        const existingKeys = new Set(supportData.messages.map(msgKey));
+        let nextMsgId = supportData.messages.reduce((mx, m) => Math.max(mx, Number(m.id) || 0), 0);
+        for (const rm of remoteMessages) {
+          if (!rm?.ticketId) continue;
+          const k = msgKey(rm);
+          if (!existingKeys.has(k)) {
+            existingKeys.add(k);
+            nextMsgId += 1;
+            supportData.messages.push({ ...rm, id: nextMsgId });
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          supportData.tickets.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+          supportData.messages.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+          writeJson(supportFile, supportData);
+        }
+        return { ok: true, changed, count: supportData.tickets.length };
+      } catch (err) {
+        return { ok: false, error: err?.message || String(err), changed: false };
+      } finally {
+        supportPullInFlight = null;
+      }
+    };
+    supportPullInFlight = run();
+    return supportPullInFlight;
   }
 
   async function createSupportTicket({ userId, shopName, username = '', subject, message, attachmentData = '' }) {
@@ -1294,6 +1415,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     if (!cleanSubject || (!cleanMsg && !cleanAttachment)) {
       throw new Error('Subject and initial message or screenshot are required');
     }
+    await pullSupportTicketsFromSupabase().catch(() => {});
     const nowIso = new Date().toISOString();
     const previewTxt = cleanMsg ? cleanMsg.slice(0, 120) : '[Screenshot attached]';
     const ticket = {
@@ -1301,7 +1423,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       conversationNo: nextConversationNo(),
       userId,
       username,
-      shopName: String(shopName || 'StudyKart').slice(0, 120),
+      shopName: String(shopName || 'StudyKart Print QR').slice(0, 120),
       subject: cleanSubject,
       status: 'open',
       lastMessagePreview: previewTxt,
@@ -1322,6 +1444,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     supportData.messages.push(msg);
     writeJson(supportFile, supportData);
 
+    await syncSupportStateToSupabase();
     if (/^[0-9a-f-]{36}$/i.test(String(userId))) {
       await syncToSupabase('support_tickets', {
         id: ticket.id,
@@ -1392,6 +1515,9 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     }
     const ticket = supportData.tickets.find((t) => t.id === ticketId);
     if (!ticket) return { error: 'Ticket not found', statusCode: 404 };
+    if (ticket.status === 'closed') {
+      return { error: 'This ticket is closed. Only Head Admin can reopen it.', statusCode: 403 };
+    }
     const normalizedRole = senderRole === 'head_admin' ? 'head_admin' : 'shop_user';
     if (normalizedRole !== 'head_admin' && ticket.userId !== senderId) {
       return { error: 'Forbidden: cannot post to another shop ticket.', statusCode: 403 };
@@ -1413,6 +1539,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
       ticket.status = 'in_progress';
     }
     writeJson(supportFile, supportData);
+    await syncSupportStateToSupabase();
 
     if (/^[0-9a-f-]{36}$/i.test(String(senderId))) {
       await syncToSupabase('support_messages', {
@@ -1441,11 +1568,15 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     let sysMsg = null;
 
     if (actorRole === 'head_admin') {
-      if (!['open', 'in_progress', 'awaiting_reconfirm', 'resolved', 'reopened'].includes(nextStatus)) {
+      if (!['open', 'in_progress', 'awaiting_reconfirm', 'resolved', 'reopened', 'closed'].includes(nextStatus)) {
         return { error: 'Invalid ticket status', statusCode: 400 };
       }
       ticket.status = nextStatus;
-      if (nextStatus === 'resolved') ticket.resolvedAt = nowIso;
+      if (nextStatus === 'resolved' || nextStatus === 'closed') {
+        ticket.resolvedAt = nowIso;
+      } else if (nextStatus === 'reopened' || nextStatus === 'open') {
+        ticket.resolvedAt = null;
+      }
       if (nextStatus === 'awaiting_reconfirm') {
         sysMsg = {
           id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
@@ -1458,10 +1589,35 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
         };
         supportData.messages.push(sysMsg);
         ticket.lastMessagePreview = sysMsg.message.slice(0, 120);
+      } else if (nextStatus === 'closed') {
+        sysMsg = {
+          id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+          ticketId: ticket.id,
+          senderId: actorId,
+          senderRole: 'head_admin',
+          message: 'System Notice: Your problem is resolved. Ticket closed by Head Admin.',
+          createdAt: nowIso,
+        };
+        supportData.messages.push(sysMsg);
+        ticket.lastMessagePreview = sysMsg.message.slice(0, 120);
+      } else if (nextStatus === 'reopened') {
+        sysMsg = {
+          id: (supportData.messages.length ? supportData.messages[supportData.messages.length - 1].id : 0) + 1,
+          ticketId: ticket.id,
+          senderId: actorId,
+          senderRole: 'head_admin',
+          message: 'System Notice: Head Admin reopened this support chat.',
+          createdAt: nowIso,
+        };
+        supportData.messages.push(sysMsg);
+        ticket.lastMessagePreview = sysMsg.message.slice(0, 120);
       }
     } else {
       if (ticket.userId !== actorId) {
         return { error: 'Forbidden: ticket ownership mismatch.', statusCode: 403 };
+      }
+      if (ticket.status === 'closed' || nextStatus === 'closed') {
+        return { error: 'Only Head Admin can close or reopen a closed ticket.', statusCode: 403 };
       }
       if (ticket.status !== 'awaiting_reconfirm' || !['resolved', 'reopened'].includes(nextStatus)) {
         return { error: 'You can only confirm or reopen a ticket awaiting reconfirmation.', statusCode: 400 };
@@ -1485,6 +1641,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
 
     ticket.updatedAt = nowIso;
     writeJson(supportFile, supportData);
+    await syncSupportStateToSupabase();
 
     await syncToSupabase(
       'support_tickets',
@@ -1592,6 +1749,7 @@ function createAccessAndLogStore({ dataDir, getSupabaseConfig = () => ({}) } = {
     createBroadcast,
     listBroadcasts,
     createSupportTicket,
+    pullSupportTicketsFromSupabase,
     listSupportTickets,
     getSupportTicketDetail,
     addSupportMessage,
