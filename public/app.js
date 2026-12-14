@@ -1065,7 +1065,7 @@ document.getElementById('optModeLan').addEventListener('click', () => {
 });
 
 function closeProfileSubpage() {
-  const viewProfile = document.getElementById('viewProfile');
+  const viewProfile = document.getElementById('tab-profile');
   if (viewProfile) viewProfile.classList.remove('prof-subpage-open');
   document.querySelectorAll('.prof-row-item').forEach((r) => r.classList.remove('active'));
 }
@@ -1073,7 +1073,7 @@ function closeProfileSubpage() {
 function openProfileSubpage(tab) {
   const isHeadAdmin = state.currentAdmin?.role === 'head_admin';
   if (!isHeadAdmin && (tab === 'accounts' || tab === 'logs')) return;
-  const viewProfile = document.getElementById('viewProfile');
+  const viewProfile = document.getElementById('tab-profile');
   const rowItem = document.querySelector(`.prof-row-item[data-prof-row="${tab}"]`);
   if (!rowItem) return;
   document.querySelectorAll('.prof-row-item').forEach((r) => r.classList.remove('active'));
@@ -1084,6 +1084,7 @@ function openProfileSubpage(tab) {
   if (titleEl) titleEl.textContent = rowItem.querySelector('.prof-row-title')?.textContent?.trim() || 'Profile Section';
   if (subEl) subEl.textContent = rowItem.querySelector('.prof-row-sub')?.textContent?.trim() || '';
   if (viewProfile) viewProfile.scrollTop = 0;
+  window.scrollTo({ top: 0, behavior: 'instant' });
   if (tab === 'accounts') loadAccounts();
   if (tab === 'logs') loadAuditLogs();
   if (tab === 'version') renderAppVersionPill();
