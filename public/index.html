@@ -52,6 +52,10 @@
       <button class="tab-btn" id="btnTopbarSupport" data-route="/support" title="Contact Support / Raise Issue Ticket">Support</button>
     </nav>
     <div style="display:flex; align-items:center; gap:10px;">
+      <button type="button" class="bell-toggle-btn active" id="btnSoundAlertBell" title="Incoming Order Sound Alert (Tun-Tun Bell): ON" aria-pressed="true">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="bell-active-dot" id="bellActiveDot"></span>
+      </button>
       <div class="status-pill" id="printerStatusPill">
         <span class="dot"></span>
         <span id="printerModePill">Online</span>
@@ -76,19 +80,31 @@
     <section id="tab-counter" class="tab-panel active">
       <div class="stats-strip">
         <div class="stat-card">
-          <div class="stat-label">Pending / Waiting</div>
+          <div class="stat-card-head">
+            <div class="stat-label">Pending / Waiting</div>
+            <span class="stat-icon stat-icon-amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+          </div>
           <div class="stat-value" id="statPending">0</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Printed Jobs</div>
+          <div class="stat-card-head">
+            <div class="stat-label">Printed Jobs</div>
+            <span class="stat-icon stat-icon-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+          </div>
           <div class="stat-value" id="statPrinted" style="color:#16a34a;">0</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Collected Revenue</div>
+          <div class="stat-card-head">
+            <div class="stat-label">Collected Revenue</div>
+            <span class="stat-icon stat-icon-blue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 8h12"/><path d="M6 13l8.5 8"/><path d="M6 13h3a4 4 0 0 0 0-8"/></svg></span>
+          </div>
           <div class="stat-value" id="statRevenue" style="color:#2563eb;">&#8377;0</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Payment Gate</div>
+          <div class="stat-card-head">
+            <div class="stat-label">Payment Gate</div>
+            <span class="stat-icon stat-icon-slate"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          </div>
           <div class="stat-value" id="statPaymentMode" style="font-size:16px; margin-top:8px;">Off (Free)</div>
         </div>
       </div>
@@ -123,15 +139,6 @@
                 <input type="file" id="localQuickUpload" accept=".pdf,image/*" hidden />
               </label>
             </div>
-          </div>
-
-          <div id="deskQuickDropzone" class="desk-dropzone" onclick="document.getElementById('localQuickUpload').click()">
-            <div class="desk-dropzone-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            </div>
-            <div style="font-size:13.5px; font-weight:700; color:#0f172a;">Drop PDF or Photo here to add straight to queue</div>
-            <div style="font-size:11.5px; color:#64748b;">Or click to browse local files directly without internet</div>
-            <div class="desk-dropzone-pills"><span>PDF</span><span>JPG</span><span>PNG</span><span>WEBP</span></div>
           </div>
 
           <div id="queueList" class="queue-list">
@@ -590,6 +597,15 @@
                 <button type="button" class="btn btn-sm btn-primary" id="btnSaveThemeNow">Save Theme Permanently</button>
               </div>
             </div>
+            <div class="theme-mode-box" style="margin-bottom:14px;">
+              <div style="font-size:12px; font-weight:700; margin-bottom:8px;">Appearance Mode</div>
+              <div class="theme-mode-segmented" id="themeModeGroup" role="radiogroup" aria-label="Appearance Mode">
+                <button type="button" class="theme-mode-btn active" data-theme-mode="light">Light Mode</button>
+                <button type="button" class="theme-mode-btn" data-theme-mode="dark">Dark Mode</button>
+                <button type="button" class="theme-mode-btn" data-theme-mode="system">System Mode</button>
+              </div>
+              <input type="hidden" id="themeColorMode" value="light" />
+            </div>
             <div class="form-grid-3" style="margin-bottom:12px;">
               <div class="field" style="margin:0;">
                 <label for="themeCanvasBg">Background Color</label>
@@ -603,6 +619,15 @@
                 <label for="themeHeaderBg">Header Bar Background</label>
                 <input type="color" id="themeHeaderBg" value="#0F172A" style="width:100%; height:40px; padding:2px; border:1px solid var(--border); border-radius:6px;" />
               </div>
+            </div>
+            <div class="theme-mode-box" style="margin-bottom:14px;">
+              <div style="font-size:12px; font-weight:700; margin-bottom:8px;">Appearance Mode</div>
+              <div class="theme-mode-segmented" id="themeModeGroup" role="radiogroup" aria-label="Appearance Mode">
+                <button type="button" class="theme-mode-btn active" data-theme-mode="light">Light Mode</button>
+                <button type="button" class="theme-mode-btn" data-theme-mode="dark">Dark Mode</button>
+                <button type="button" class="theme-mode-btn" data-theme-mode="system">System Mode</button>
+              </div>
+              <input type="hidden" id="themeColorMode" value="light" />
             </div>
             <div class="form-grid-3" style="margin-bottom:12px;">
               <div class="field" style="margin:0;">
@@ -653,49 +678,65 @@
                 <span class="prof-row-chevron">&#9654;</span>
               </button>
               <div class="prof-row-panel" id="profTabPrinter">
-            <div id="profPrinterStatusSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:13px; font-weight:600;">Checking connected printer...</div>
-            <p class="card-sub" id="detectedPrinterInfo">Detecting connected USB / LAN printers...</p>
-            <div class="field">
-              <label for="connectionModeSelect">Connection Mode</label>
-              <select id="connectionModeSelect">
-                <option value="usb">USB Printer (Direct USB Cable)</option>
-                <option value="lan">LAN / Wi-Fi Network Printer</option>
-              </select>
+            <div class="prof-subpage-cards">
+              <div class="prof-subpage-card">
+                <h4 class="prof-subpage-card-title">Printer Connection &amp; Hardware</h4>
+                <div id="profPrinterStatusSummary" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:13px; font-weight:600;">Checking connected printer...</div>
+                <p class="card-sub" id="detectedPrinterInfo">Detecting connected USB / LAN printers...</p>
+                <div class="field">
+                  <label for="connectionModeSelect">Connection Mode</label>
+                  <select id="connectionModeSelect">
+                    <option value="usb">USB Printer (Direct USB Cable)</option>
+                    <option value="lan">LAN / Wi-Fi Network Printer</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="bwPrinterSelect">B&amp;W Document Printer</label>
+                  <select id="bwPrinterSelect">
+                    <option value="">System Print Dialog (Ask Each Time)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="colorPrinterSelect">Color / Photo Printer</label>
+                  <select id="colorPrinterSelect">
+                    <option value="">System Print Dialog (Ask Each Time)</option>
+                  </select>
+                </div>
+                <button type="button" class="btn" id="btnRefreshPrinters">Refresh Connected Printers</button>
+              </div>
+
+              <div class="prof-subpage-card">
+                <h4 class="prof-subpage-card-title">Automation, Privacy &amp; Sound Alert</h4>
+                <div class="toggle-row" style="border-top:none; padding-top:0;">
+                  <span>Default Double-Sided (Duplex) Printing</span>
+                  <label class="switch">
+                    <input type="checkbox" id="defaultDuplexToggle" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="toggle-row" style="margin-top:10px;">
+                  <span>Auto-Print Instantly (FIFO Queue)</span>
+                  <label class="switch">
+                    <input type="checkbox" id="autoPrintToggle" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="toggle-row" style="margin-top:10px;">
+                  <span>Auto-Delete Files After Print or Error</span>
+                  <label class="switch">
+                    <input type="checkbox" id="autoDeleteToggle" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="toggle-row" style="margin-top:10px;">
+                  <span>Incoming Order Sound Alert (Bell Chime)</span>
+                  <label class="switch">
+                    <input type="checkbox" id="profSoundAlertToggle" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <label for="bwPrinterSelect">B&amp;W Document Printer</label>
-              <select id="bwPrinterSelect">
-                <option value="">System Print Dialog (Ask Each Time)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="colorPrinterSelect">Color / Photo Printer</label>
-              <select id="colorPrinterSelect">
-                <option value="">System Print Dialog (Ask Each Time)</option>
-              </select>
-            </div>
-            <div class="toggle-row">
-              <span>Default Double-Sided (Duplex) Printing</span>
-              <label class="switch">
-                <input type="checkbox" id="defaultDuplexToggle" />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="toggle-row" style="margin-top:10px;">
-              <span>Auto-Print Instantly (FIFO Queue)</span>
-              <label class="switch">
-                <input type="checkbox" id="autoPrintToggle" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <div class="toggle-row" style="margin-top:10px; margin-bottom:12px;">
-              <span>Auto-Delete Files After Print or Error</span>
-              <label class="switch">
-                <input type="checkbox" id="autoDeleteToggle" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-            <button type="button" class="btn" id="btnRefreshPrinters">Refresh Connected Printers</button>
               </div>
             </div>
 
@@ -1289,6 +1330,9 @@
 
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
             <h4 style="margin:0; font-size:13px; color:#334155; text-transform:uppercase; letter-spacing:0.04em;">Your Conversations</h4>
+          </div>
+          <div style="margin-bottom:10px;">
+            <input type="search" id="userSupportSearch" placeholder="Search tickets by ID or subject..." style="width:100%; padding:8px 11px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:#f8fafc;" />
           </div>
           <div id="userSupportList" style="max-height:380px; overflow:auto; padding-right:2px;"></div>
         </div>

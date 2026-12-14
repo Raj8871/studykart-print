@@ -848,8 +848,8 @@ async function runTests() {
     // Custom Passport Photo Count (Admin Approval Gate) + Cropper & 5-Per-Row A4 UI Checks
     const stylesCssSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
     const appJsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-    assert.ok(indexHtmlSrc.includes('id="deskQuickDropzone"') && indexHtmlSrc.includes('class="support-composer-bar"'), 'Support composer and desktop dropzone UI must exist');
-    assert.ok(stylesCssSrc.includes('.desk-dropzone') && stylesCssSrc.includes('.support-pane-card'), 'Polished Support and Dropzone CSS styles must exist');
+    assert.ok(indexHtmlSrc.includes('id="localQuickUpload"') && indexHtmlSrc.includes('id="btnSoundAlertBell"') && indexHtmlSrc.includes('class="support-composer-bar"'), 'Support composer, Bell icon, and + Add Local File UI must exist');
+    assert.ok(stylesCssSrc.includes('.bell-toggle-btn') && stylesCssSrc.includes('.support-pane-card'), 'Polished Support and Bell CSS styles must exist');
     assert.ok(mobUiHtml.includes('id="mobileFileDropzone"') && mobUiHtml.includes('id="mPassCustomWrap"'), 'Mobile polished dropzone and custom passport wrapper must exist');
     assert.ok(appJsSrc.includes("deskCrop.side = 'passport'") && appJsSrc.includes("if (sheet === 'A4') {\n    const cols = 5;") || appJsSrc.includes("if (sheet === 'A4') {\r\n    const cols = 5;"), 'Desktop passport cropper and 5-column A4 grid must be wired');
     assert.ok(mobUiHtml.includes("mIdCrop.side = 'passport'") && mobUiHtml.includes('const cols = 5;'), 'Mobile passport cropper and 5-column A4 grid must be wired');

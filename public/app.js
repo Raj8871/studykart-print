@@ -2522,6 +2522,7 @@ function reconnectEvents() {
     if (!state.jobs.some((j) => j.id === job.id)) {
       state.jobs.unshift(job);
       renderQueue();
+      playTunTunAlert(job.id);
     }
   });
   events.addEventListener('job_updated', (e) => {
@@ -3802,6 +3803,7 @@ document.getElementById('btnUserNewTicketFromClosed')?.addEventListener('click',
 
 // --- Theme & UI Controller ---
 const DEFAULT_THEME = {
+  colorMode: 'light',
   canvasBg: '#F8FAFC',
   primaryColor: '#0284C7',
   headerBg: '#0F172A',
@@ -3815,8 +3817,17 @@ const DEFAULT_THEME = {
   loaderLabel: STUDYKART_BRAND_NAME,
 };
 
+function resolveEffectiveColorMode(mode) {
+  if (mode === 'dark') return 'dark';
+  if (mode === 'system') {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
 function readThemeControllerValues() {
   return {
+    colorMode: document.getElementById('themeColorMode')?.value || DEFAULT_THEME.colorMode,
     canvasBg: document.getElementById('themeCanvasBg')?.value || DEFAULT_THEME.canvasBg,
     primaryColor: document.getElementById('themePrimaryColor')?.value || DEFAULT_THEME.primaryColor,
     headerBg: document.getElementById('themeHeaderBg')?.value || DEFAULT_THEME.headerBg,
@@ -3834,11 +3845,18 @@ function readThemeControllerValues() {
 function applyThemeConfig(theme = {}) {
   const t = { ...DEFAULT_THEME, ...(theme || {}), showHeaderLogo: true, showHeaderSubtitle: true };
   const root = document.documentElement;
-  root.style.setProperty('--bg', t.canvasBg);
+  const effectiveMode = resolveEffectiveColorMode(t.colorMode);
+  root.classList.toggle('sk-dark', effectiveMode === 'dark');
+  root.setAttribute('data-theme', effectiveMode);
+  root.style.setProperty('--bg', effectiveMode === 'dark' ? '#0b1120' : t.canvasBg);
   root.style.setProperty('--primary', t.primaryColor);
   root.style.setProperty('--surface-dark', t.headerBg);
   root.style.setProperty('--radius', `${t.cardRadiusPx}px`);
-  document.body.style.background = t.canvasBg;
+  document.body.style.background = effectiveMode === 'dark' ? '#0b1120' : t.canvasBg;
+  if (document.getElementById('themeColorMode')) document.getElementById('themeColorMode').value = t.colorMode || 'light';
+  document.querySelectorAll('#themeModeGroup .theme-mode-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.themeMode === (t.colorMode || 'light'));
+  });
   document.body.style.fontSize = `${t.baseFontSizePx}px`;
   document.body.style.fontFamily =
     t.fontFamily === 'Mono'
@@ -3896,6 +3914,22 @@ function saveThemeImmediately() {
   themeSaveTimer = setTimeout(() => {
     persistConfig({ theme: nextTheme }).catch(() => {});
   }, 120);
+}
+
+document.querySelectorAll('#themeModeGroup .theme-mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.themeMode || 'light';
+    const hidden = document.getElementById('themeColorMode');
+    if (hidden) hidden.value = mode;
+    saveThemeImmediately();
+  });
+});
+
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    const curMode = document.getElementById('themeColorMode')?.value || state.config?.theme?.colorMode || 'light';
+    if (curMode === 'system') applyThemeConfig(readThemeControllerValues());
+  });
 }
 
 [
@@ -4464,3 +4498,115 @@ async function syncLiveAccountProfile() {
     fetch('/api/admin/pull-update', { method: 'POST' }).catch(() => {});
   }, 30000);
 })();
+
+document.getElementById('userSupportSearch')?.addEventListener('input', (e) => {
+  const q = String(e.target.value || '').trim().toLowerCase();
+  document.querySelectorAll('#userSupportList > *').forEach((item) => {
+    const txt = (item.textContent || '').toLowerCase();
+    item.style.display = !q || txt.includes(q) ? '' : 'none';
+  });
+});
+
+// --- Incoming Order Notification Bell & Web Audio API "Tun-Tun" Sound Alert ---
+const SOUND_ALERT_STORAGE_KEY = 'sk_sound_alert_enabled';
+let skAudioCtx = null;
+
+function ensureAudioCtxUnlocked() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!skAudioCtx) skAudioCtx = new AudioCtx();
+    if (skAudioCtx.state === 'suspended') {
+      skAudioCtx.resume().catch(() => {});
+    }
+    return skAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+['pointerdown', 'keydown'].forEach((evt) => {
+  window.addEventListener(evt, () => {
+    ensureAudioCtxUnlocked();
+  }, { once: true, passive: true });
+});
+
+function getSoundAlertEnabled() {
+  try {
+    return localStorage.getItem(SOUND_ALERT_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function syncSoundAlertUi(enabled) {
+  const bellBtn = document.getElementById('btnSoundAlertBell');
+  const settingsToggle = document.getElementById('profSoundAlertToggle');
+  if (bellBtn) {
+    bellBtn.classList.toggle('active', Boolean(enabled));
+    bellBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    bellBtn.title = `Incoming Order Sound Alert (Tun-Tun Bell): ${enabled ? 'ON' : 'OFF'}`;
+  }
+  if (settingsToggle) {
+    settingsToggle.checked = Boolean(enabled);
+  }
+}
+
+function setSoundAlertEnabled(enabled, { playPreview = false } = {}) {
+  const next = Boolean(enabled);
+  try {
+    localStorage.setItem(SOUND_ALERT_STORAGE_KEY, next ? 'true' : 'false');
+  } catch {}
+  syncSoundAlertUi(next);
+  if (next && playPreview) {
+    playTunTunAlert();
+  }
+}
+
+const alertedSoundJobIds = new Set();
+let lastSoundAlertAt = 0;
+
+function playTunTunAlert(jobId = null) {
+  if (!getSoundAlertEnabled()) return;
+  if (jobId) {
+    if (alertedSoundJobIds.has(jobId)) return;
+    alertedSoundJobIds.add(jobId);
+  }
+  const nowMs = Date.now();
+  if (nowMs - lastSoundAlertAt < 400) return;
+  lastSoundAlertAt = nowMs;
+  const ctx = ensureAudioCtxUnlocked();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 1046.5, start: now, duration: 0.15 },        // C6 ("Tun")
+      { freq: 1318.5, start: now + 0.16, duration: 0.16 }, // E6 ("Tun")
+    ];
+    notes.forEach(({ freq, start, duration }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.22, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    });
+  } catch {}
+}
+
+document.getElementById('btnSoundAlertBell')?.addEventListener('click', () => {
+  const next = !getSoundAlertEnabled();
+  setSoundAlertEnabled(next, { playPreview: next });
+});
+
+document.getElementById('profSoundAlertToggle')?.addEventListener('change', (e) => {
+  const next = Boolean(e.target.checked);
+  setSoundAlertEnabled(next, { playPreview: next });
+});
+
+syncSoundAlertUi(getSoundAlertEnabled());
