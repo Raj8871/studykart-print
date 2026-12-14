@@ -384,11 +384,14 @@
       </div>
 
       <div class="prof-subpage-bar" id="profSubpageBar">
-        <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
-        <div class="prof-subpage-meta">
-          <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
-          <p id="profSubpageSub" class="prof-subpage-sub"></p>
+        <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+          <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
+          <div class="prof-subpage-meta">
+            <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
+            <p id="profSubpageSub" class="prof-subpage-sub"></p>
+          </div>
         </div>
+        <button type="button" class="btn btn-primary" id="btnSubpageSave">Save Changes</button>
       </div>
 
       <div class="full-view-grid">
@@ -417,9 +420,9 @@
                 <span class="prof-row-chevron">&#9654;</span>
               </button>
               <div class="prof-row-panel" id="profTabPricing">
-            <details class="sk-accordion" open>
-              <summary>Shop Identity &amp; Branding</summary>
-              <div class="sk-accordion-body">
+            <div class="prof-subpage-cards">
+              <div class="prof-subpage-card">
+                <h4 class="prof-subpage-card-title">Shop Identity &amp; Branding</h4>
                 <div class="form-grid-2">
                   <div class="field">
                     <label for="profShopName">Shop Name (Bold Display Title)</label>
@@ -439,11 +442,9 @@
                   <button type="button" class="btn btn-sm" id="btnClearOwnLogo">Use Default StudyKart Print QR</button>
                 </div>
               </div>
-            </details>
 
-            <details class="sk-accordion">
-              <summary>Print Pricing (&#8377; Rates)</summary>
-              <div class="sk-accordion-body">
+              <div class="prof-subpage-card">
+                <h4 class="prof-subpage-card-title">Print Pricing (&#8377; Rates)</h4>
                 <div class="form-grid-3">
                   <div class="field">
                     <label for="profRateBw">B&amp;W / Page (&#8377;)</label>
@@ -473,11 +474,9 @@
                   </div>
                 </div>
               </div>
-            </details>
 
-            <details class="sk-accordion">
-              <summary>Customer Payments (Razorpay / UPI)</summary>
-              <div class="sk-accordion-body">
+              <div class="prof-subpage-card prof-subpage-card-wide">
+                <h4 class="prof-subpage-card-title">Payment Gateway &amp; Razorpay</h4>
                 <div class="field">
                   <label for="profPaymentMode">Customer Payment Gate</label>
                   <select id="profPaymentMode">
@@ -487,14 +486,16 @@
                   </select>
                 </div>
                 <div id="razorpayFields" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:12px;">
-                  <div class="field">
-                    <label for="profRzpKeyId">Razorpay Key ID</label>
-                    <input type="text" id="profRzpKeyId" placeholder="rzp_live_... or rzp_test_..." />
-                  </div>
-                  <div class="field" style="margin-bottom:0;">
-                    <label for="profRzpKeySecret">Razorpay Key Secret (Stored Locally Only)</label>
-                    <input type="password" id="profRzpKeySecret" placeholder="Paste Razorpay Key Secret" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px;" />
-                    <div id="profRzpSecretStatus" style="font-size:11px; margin-top:5px; color:#64748b;"></div>
+                  <div class="form-grid-2">
+                    <div class="field" style="margin-bottom:0;">
+                      <label for="profRzpKeyId">Razorpay Key ID</label>
+                      <input type="text" id="profRzpKeyId" placeholder="rzp_live_... or rzp_test_..." />
+                    </div>
+                    <div class="field" style="margin-bottom:0;">
+                      <label for="profRzpKeySecret">Razorpay Key Secret (Stored Locally Only)</label>
+                      <input type="password" id="profRzpKeySecret" placeholder="Paste Razorpay Key Secret" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px;" />
+                      <div id="profRzpSecretStatus" style="font-size:11px; margin-top:5px; color:#64748b;"></div>
+                    </div>
                   </div>
                 </div>
                 <div id="upiFields" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:0; display:none;">
@@ -504,7 +505,7 @@
                   </div>
                 </div>
               </div>
-            </details>
+            </div>
               </div>
             </div>
 
@@ -945,11 +946,14 @@
       </div>
 
       <div class="prof-subpage-bar" id="profSubpageBar">
-        <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
-        <div class="prof-subpage-meta">
-          <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
-          <p id="profSubpageSub" class="prof-subpage-sub"></p>
+        <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+          <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
+          <div class="prof-subpage-meta">
+            <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
+            <p id="profSubpageSub" class="prof-subpage-sub"></p>
+          </div>
         </div>
+        <button type="button" class="btn btn-primary" id="btnSubpageSave">Save Changes</button>
       </div>
 
       <div class="full-view-grid">
@@ -1194,11 +1198,14 @@
       </div>
 
       <div class="prof-subpage-bar" id="profSubpageBar">
-        <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
-        <div class="prof-subpage-meta">
-          <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
-          <p id="profSubpageSub" class="prof-subpage-sub"></p>
+        <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+          <button type="button" class="btn" id="btnProfBackToHub">&larr; Back to Profile</button>
+          <div class="prof-subpage-meta">
+            <h3 id="profSubpageTitle" class="prof-subpage-title">Section</h3>
+            <p id="profSubpageSub" class="prof-subpage-sub"></p>
+          </div>
         </div>
+        <button type="button" class="btn btn-primary" id="btnSubpageSave">Save Changes</button>
       </div>
 
       <div class="full-view-grid">

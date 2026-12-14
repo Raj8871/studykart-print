@@ -1093,6 +1093,10 @@ document.getElementById('btnProfBackToHub')?.addEventListener('click', () => {
   closeProfileSubpage();
 });
 
+document.getElementById('btnSubpageSave')?.addEventListener('click', () => {
+  document.getElementById('btnSaveProfile')?.click();
+});
+
 document.querySelectorAll('[data-prof-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.profTab;
