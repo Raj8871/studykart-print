@@ -610,7 +610,7 @@ function createPrintServer({
 
   const upload = multer({
     storage,
-    limits: { fileSize: 50 * 1024 * 1024 },
+    limits: { fileSize: 500 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
       const allowed = [
         'application/pdf',
@@ -2538,6 +2538,7 @@ function createPrintServer({
     start() {
       return new Promise((resolve) => {
         httpServer = app.listen(port, '0.0.0.0', () => {
+          httpServer.requestTimeout = 15 * 60 * 1000;
           actualPort = httpServer.address().port;
           resolve({ port: actualPort, lanIp: getLocalLanIp(), token: sessionToken });
         });

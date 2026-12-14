@@ -180,7 +180,7 @@ async function renderPdfPagesToTempPngs(jobId) {
           if (window.__PRINT_ERROR__) return reject(new Error(window.__PRINT_ERROR__));
           if (window.__PRINT_READY__) return resolve(window.__RENDERED_PAGES__ || []);
           const now = Date.now();
-          if (now - lastActivityAt > 35000 || now - startedAt > 180000) {
+          if (now - lastActivityAt > 60000 || now - startedAt > 600000) {
             return reject(new Error('PDF rendering timed out'));
           }
           setTimeout(check, 80);

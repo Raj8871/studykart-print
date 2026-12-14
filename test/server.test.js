@@ -2148,6 +2148,30 @@ async function runTests() {
       assert.strictEqual(paperErr.hardwareStatus, 'Paper Out');
     }
 
+    // 22. Large File Upload Support (> 50 MB up to 500 MB Limit)
+    {
+      const bigFilePath = path.join(tempDir, 'large-60mb.pdf');
+      const pdfPrefix = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+      const fh = fs.openSync(bigFilePath, 'w');
+      try {
+        fs.writeSync(fh, pdfPrefix, 0, pdfPrefix.length, 0);
+        // Write sparse 60 MB PDF (strictly > old 50 MB cap, well inside 500 MB cap)
+        fs.writeSync(fh, Buffer.from('\n%PAD\n'), 0, 6, 60 * 1024 * 1024);
+      } finally {
+        fs.closeSync(fh);
+      }
+      const sessBody = await (await fetch(`${baseUrl}/api/session`, { headers: adminAuthHeaders })).json();
+      const bigFd = new FormData();
+      bigFd.append('file', new Blob([fs.readFileSync(bigFilePath)], { type: 'application/pdf' }), 'big-notes-60mb.pdf');
+      bigFd.append('colorMode', 'bw');
+      bigFd.append('copies', '1');
+      bigFd.append('paperSize', 'A4');
+      const bigUpRes = await fetch(`${baseUrl}/api/upload/${sessBody.token}`, { method: 'POST', body: bigFd });
+      assert.strictEqual(bigUpRes.status, 201, '60 MB PDF upload must succeed under 500 MB limit');
+      const bigUpBody = await bigUpRes.json();
+      assert.ok(bigUpBody.job?.sizeBytes > 55 * 1024 * 1024);
+    }
+
     console.log('All StudyKart Print QR tests passed!');
   } finally {
     await server.stop();
