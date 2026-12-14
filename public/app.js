@@ -348,16 +348,28 @@ function applyDesktopRbac(account) {
     if (!isHeadAdmin && (t === 'accounts' || t === 'logs')) {
       row.style.display = 'none';
       row.classList.remove('active');
-    } else if (!isHeadAdmin) {
+    } else {
       row.style.display = '';
     }
   });
 
+  const workspaceRow = document.querySelector('[data-prof-row="workspace"]');
+  if (workspaceRow) {
+    const titleEl = workspaceRow.querySelector('.prof-row-title');
+    const subEl = workspaceRow.querySelector('.prof-row-sub');
+    if (isHeadAdmin) {
+      if (titleEl) titleEl.textContent = '6. Support, Broadcasts & Executive Controls';
+      if (subEl) subEl.textContent = 'Jump directly to Executive Dashboard, Support Inbox, Broadcasts or Shortcuts';
+    } else {
+      if (titleEl) titleEl.textContent = '6. Support Desk & Shortcuts';
+      if (subEl) subEl.textContent = 'Open Support Desk or view Keyboard Shortcuts';
+    }
+  }
+
   if (!isHeadAdmin) {
     const activeRow = document.querySelector('.prof-row-item.active');
     if (activeRow && ['accounts', 'logs'].includes(activeRow.dataset.profRow)) {
-      activeRow.classList.remove('active');
-      document.querySelector('[data-prof-row="pricing"]')?.classList.add('active');
+      closeProfileSubpage();
     }
   }
 
@@ -1052,20 +1064,39 @@ document.getElementById('optModeLan').addEventListener('click', () => {
   populateWizardPrinterDropdown();
 });
 
+function closeProfileSubpage() {
+  const viewProfile = document.getElementById('viewProfile');
+  if (viewProfile) viewProfile.classList.remove('prof-subpage-open');
+  document.querySelectorAll('.prof-row-item').forEach((r) => r.classList.remove('active'));
+}
+
+function openProfileSubpage(tab) {
+  const isHeadAdmin = state.currentAdmin?.role === 'head_admin';
+  if (!isHeadAdmin && (tab === 'accounts' || tab === 'logs')) return;
+  const viewProfile = document.getElementById('viewProfile');
+  const rowItem = document.querySelector(`.prof-row-item[data-prof-row="${tab}"]`);
+  if (!rowItem) return;
+  document.querySelectorAll('.prof-row-item').forEach((r) => r.classList.remove('active'));
+  rowItem.classList.add('active');
+  if (viewProfile) viewProfile.classList.add('prof-subpage-open');
+  const titleEl = document.getElementById('profSubpageTitle');
+  const subEl = document.getElementById('profSubpageSub');
+  if (titleEl) titleEl.textContent = rowItem.querySelector('.prof-row-title')?.textContent?.trim() || 'Profile Section';
+  if (subEl) subEl.textContent = rowItem.querySelector('.prof-row-sub')?.textContent?.trim() || '';
+  if (viewProfile) viewProfile.scrollTop = 0;
+  if (tab === 'accounts') loadAccounts();
+  if (tab === 'logs') loadAuditLogs();
+  if (tab === 'version') renderAppVersionPill();
+}
+
+document.getElementById('btnProfBackToHub')?.addEventListener('click', () => {
+  closeProfileSubpage();
+});
+
 document.querySelectorAll('[data-prof-tab]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.profTab;
-    const rowItem = btn.closest('.prof-row-item');
-    const wasActive = rowItem?.classList.contains('active');
-    document.querySelectorAll('.prof-row-item').forEach((r) => r.classList.remove('active'));
-    if (rowItem && !wasActive) {
-      rowItem.classList.add('active');
-    } else if (rowItem && wasActive && tab === 'pricing') {
-      rowItem.classList.add('active');
-    }
-    if (tab === 'accounts') loadAccounts();
-    if (tab === 'logs') loadAuditLogs();
-    if (tab === 'version') renderAppVersionPill();
+    openProfileSubpage(tab);
   });
 });
 
@@ -1337,6 +1368,7 @@ let profileViewSeq = 0;
 
 async function openProfileView() {
   const viewSeq = ++profileViewSeq;
+  closeProfileSubpage();
   showDashboardTab('profile');
   if (state.authToken) {
     const profRes = await apiFetch('/api/profile');
