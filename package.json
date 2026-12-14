@@ -30,6 +30,7 @@
       "main.js",
       "preload.js",
       "server.js",
+      "gateway-proxy.js",
       "config.js",
       "win-printer.js",
       "supabase-sync.js",

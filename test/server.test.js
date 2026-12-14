@@ -2172,6 +2172,112 @@ async function runTests() {
       assert.ok(bigUpBody.job?.sizeBytes > 55 * 1024 * 1024);
     }
 
+    // 23. Centralized Multi-Tenant API Gateway, Tenant Auth, Signed Webhook & SSE Print Dispatch
+    {
+      const cryptoMod = require('crypto');
+      const { createGatewayRouter } = require('../gateway-proxy');
+      const gwSecret = 'rzp_wh_test_secret_987';
+      const gwTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-gw-test-'));
+      let lastWebhookTrigger = null;
+      const gwApp = require('express')();
+      const gw = createGatewayRouter({
+        accessStore,
+        getAppConfig: () => ({ razorpayWebhookSecret: gwSecret }),
+        onWebhookPrintTrigger: (t) => {
+          lastWebhookTrigger = t;
+        },
+      });
+      gwApp.use('/api/gateway', gw.router);
+      const gwSrv = await new Promise((resolve) => {
+        const s = gwApp.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const gwBase = `http://127.0.0.1:${gwSrv.address().port}`;
+      try {
+        // Unauthenticated tenant blocked
+        const noAuthRes = await fetch(`${gwBase}/api/gateway/razorpay/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amountPaise: 500 }),
+        });
+        assert.strictEqual(noAuthRes.status, 401);
+
+        // Wrong tenant token blocked
+        const headAcc = accessStore.listAccounts().find((a) => a.role === 'head_admin');
+        const badTokRes = await fetch(`${gwBase}/api/gateway/razorpay/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-tenant-id': headAcc.id,
+            Authorization: 'Bearer wrong_token_xyz',
+          },
+          body: JSON.stringify({ amountPaise: 500 }),
+        });
+        assert.strictEqual(badTokRes.status, 401);
+
+        // Connect tenant SSE stream & dispatch signed Razorpay webhook
+        const ac = new AbortController();
+        const sseRes = await fetch(
+          `${gwBase}/api/gateway/stream?tenant_id=${encodeURIComponent(headAcc.id)}&token=${encodeURIComponent(headAcc.shopQrToken)}`,
+          { signal: ac.signal }
+        );
+        assert.strictEqual(sseRes.status, 200);
+        const reader = sseRes.body.getReader();
+        const dec = new TextDecoder();
+        let sseBuf = '';
+        // Read initial gateway_connected event
+        while (!sseBuf.includes('gateway_connected')) {
+          const { value } = await reader.read();
+          sseBuf += dec.decode(value, { stream: true });
+        }
+
+        // Register order -> tenant mapping and send invalid webhook signature first
+        gw.registerOrderTenant('order_gw_123', headAcc.id, 'job_gw_123');
+        const whPayload = JSON.stringify({
+          event: 'payment.captured',
+          payload: {
+            payment: {
+              entity: {
+                id: 'pay_gw_123',
+                order_id: 'order_gw_123',
+                amount: 1200,
+                status: 'captured',
+                notes: { tenant_id: headAcc.id, jobId: 'job_gw_123' },
+              },
+            },
+          },
+        });
+        const badSigRes = await fetch(`${gwBase}/api/gateway/razorpay/webhook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': 'bad_sig' },
+          body: whPayload,
+        });
+        assert.strictEqual(badSigRes.status, 401);
+
+        const validSig = cryptoMod.createHmac('sha256', gwSecret).update(whPayload).digest('hex');
+        const goodWhRes = await fetch(`${gwBase}/api/gateway/razorpay/webhook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': validSig },
+          body: whPayload,
+        });
+        assert.strictEqual(goodWhRes.status, 200);
+        const goodWhBody = await goodWhRes.json();
+        assert.strictEqual(goodWhBody.ok, true);
+        assert.strictEqual(goodWhBody.tenantId, headAcc.id);
+        assert.strictEqual(goodWhBody.delivered, 1);
+        assert.strictEqual(lastWebhookTrigger?.paymentId, 'pay_gw_123');
+
+        while (!sseBuf.includes('gateway_print_trigger')) {
+          const { value } = await reader.read();
+          sseBuf += dec.decode(value, { stream: true });
+        }
+        assert.ok(sseBuf.includes('pay_gw_123'));
+        ac.abort();
+      } finally {
+        gwSrv.close();
+        fs.rmSync(gwTemp, { recursive: true, force: true });
+      }
+    }
+
     console.log('All StudyKart Print QR tests passed!');
   } finally {
     await server.stop();

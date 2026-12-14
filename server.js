@@ -6,6 +6,7 @@ const os = require('os');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { PDFDocument } = require('pdf-lib');
+const { createGatewayRouter, fetchWithRetry } = require('./gateway-proxy');
 
 const BASE_PKG_VERSION = (() => {
   try {
@@ -390,6 +391,28 @@ function createPrintServer({
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
+
+  const gateway = createGatewayRouter({
+    accessStore,
+    getAppConfig,
+    formatRazorpayOrderError,
+    onWebhookPrintTrigger: (trigger) => {
+      if (!trigger?.jobId) return;
+      const targetJob = jobs.get(trigger.jobId);
+      if (targetJob && targetJob.paymentStatus !== 'paid') {
+        targetJob.paymentStatus = 'paid';
+        targetJob.paymentId = trigger.paymentId || targetJob.paymentId;
+        targetJob.status = 'pending';
+        const serialized = serializeJob(targetJob);
+        broadcast('job_updated', serialized);
+        if (onJobAdded) {
+          setImmediate(() => onJobAdded(serialized));
+        }
+      }
+    },
+  });
+  app.use('/api/gateway', gateway.router);
+
   app.use(express.json({ limit: '25mb' }));
 
   const ACCOUNT_SCOPED_CONFIG_KEYS = new Set([
@@ -2347,27 +2370,76 @@ function createPrintServer({
     }
 
     const amountPaise = Math.max(100, Math.round(job.amountInr * 100));
-    const auth = Buffer.from(`${cfg.razorpayKeyId}:${cfg.razorpayKeySecret}`).toString('base64');
+    const centralGatewayUrl = String(process.env.CENTRAL_SERVER_URL || cfg.centralServerUrl || '')
+      .trim()
+      .replace(/\/+$/, '');
+    const tenantId = ownerAcc?.id || 'super-head-admin-root';
+    const tenantToken = ownerAcc?.shopQrToken || ownerAcc?.apiToken || process.env.GATEWAY_MASTER_TOKEN || '';
 
     try {
-      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${auth}`,
-          'Content-Type': 'application/json',
+      if (centralGatewayUrl && tenantToken) {
+        const gwRes = await fetchWithRetry(
+          `${centralGatewayUrl}/api/gateway/razorpay/orders`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-tenant-id': tenantId,
+              Authorization: `Bearer ${tenantToken}`,
+            },
+            body: JSON.stringify({
+              amountPaise,
+              currency: 'INR',
+              receipt: `scp_${job.id}`,
+              jobId: job.id,
+              keyId: cfg.razorpayKeyId,
+              keySecret: cfg.razorpayKeySecret,
+              notes: { jobId: job.id, fileName: job.originalName },
+            }),
+          },
+          { timeoutMs: 12000, maxRetries: 2, idempotencyKey: `order_${job.id}` }
+        );
+        const gwData = await gwRes.json().catch(() => ({}));
+        if (!gwRes.ok) {
+          return res.status(gwRes.status >= 400 && gwRes.status < 500 ? gwRes.status : 502).json({
+            error: gwData?.error || 'Central Gateway Razorpay order failed',
+          });
+        }
+        job.razorpayOrderId = gwData.orderId;
+        return res.json({
+          orderId: gwData.orderId,
+          amountPaise: gwData.amountPaise,
+          currency: gwData.currency || 'INR',
+          keyId: gwData.keyId || cfg.razorpayKeyId,
+          shopName: resolveBrandDisplayName(cfg.shopName),
+          proxiedViaCentralGateway: true,
+        });
+      }
+
+      const auth = Buffer.from(`${cfg.razorpayKeyId}:${cfg.razorpayKeySecret}`).toString('base64');
+      const rzpRes = await fetchWithRetry(
+        'https://api.razorpay.com/v1/orders',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            amount: amountPaise,
+            currency: 'INR',
+            receipt: `scp_${job.id}`,
+            notes: { jobId: job.id, fileName: job.originalName, tenant_id: tenantId },
+          }),
         },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt: `scp_${job.id}`,
-          notes: { jobId: job.id, fileName: job.originalName },
-        }),
-      });
+        { timeoutMs: 10000, maxRetries: 2, idempotencyKey: `order_${job.id}` }
+      );
       const orderData = await rzpRes.json();
       if (!rzpRes.ok) {
         return res.status(400).json({ error: formatRazorpayOrderError(rzpRes.status, orderData) });
       }
       job.razorpayOrderId = orderData.id;
+      gateway.registerOrderTenant(orderData.id, tenantId, job.id);
       res.json({
         orderId: orderData.id,
         amountPaise: orderData.amount,
